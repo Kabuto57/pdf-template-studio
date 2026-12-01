@@ -5,7 +5,7 @@
 //   body:  "@@ <sha256 of file> <size> <path>" then base64 lines, per file, and "@@ END <file count>" at the very end.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
@@ -49,11 +49,34 @@ export function buildParts(files, budget = PART_BUDGET) {
   }));
 }
 
+/** The one number unpack.py prints ("Checksum of all parts"): sha256 over every part's body, in order. */
+export function overallSha(parts) {
+  const h = createHash("sha256");
+  for (const p of parts) h.update(p.text.split("\n").slice(1).join("\n"));
+  return h.digest("hex");
+}
+
+/** The part list and the checksum, as README text (between the parts:start / parts:end markers of laptop/README.md). */
+export function readmeBlock(parts) {
+  return [...parts.map(p => `   - \`${p.name}\` (about ${Math.round(p.text.length / 1000)} KB)`),
+    "",
+    `   When \`py unpack.py\` has finished (step 4) it prints a line \`Checksum of all parts: ...\`. You should see exactly: \`${overallSha(parts)}\``,
+    "   If it differs, a part is not the same as on GitHub (or is from another version): copy the parts again."].join("\n");
+}
+
+export function readmeWith(readme, parts) {
+  const re = /(<!-- parts:start[^>]*-->\n)[\s\S]*?(\n?<!-- parts:end -->)/;
+  if (!re.test(readme)) throw new Error("laptop/README.md has no parts:start / parts:end markers");
+  return readme.replace(re, (_, a, b) => a + readmeBlock(parts) + "\n" + b.replace(/^\n/, ""));
+}
+
 export function writeBundle(dir = join(root, "laptop")) {
   mkdirSync(dir, { recursive: true });
   for (const f of readdirSync(dir)) if (/^studio-part-\d+\.txt$/.test(f)) rmSync(join(dir, f));
   const parts = buildParts(repoFiles());
   for (const p of parts) writeFileSync(join(dir, p.name), p.text);
+  const readme = join(dir, "README.md");
+  if (existsSync(readme)) writeFileSync(readme, readmeWith(readFileSync(readme, "utf8"), parts));
   return parts;
 }
 

@@ -11,7 +11,16 @@ PDFs you download from it are made on your laptop, so the download works.
    1. On GitHub open `laptop/unpack.py`, then click the **Raw** button (top right of the file).
    2. Click in the page, press **Ctrl+A** (select all), then **Ctrl+C** (copy).
    3. Open **Notepad**, press **Ctrl+V**, then **File > Save As**. Folder: `C:\studio-setup`. File name: `unpack.py`. Save as type: **All files**. Encoding: **UTF-8**.
-3. Copy the parts, one by one, the same way: `studio-part-1.txt`, `studio-part-2.txt`, `studio-part-3.txt` (the same folder `laptop/`; use **Raw**, **Ctrl+A**, **Ctrl+C**, paste in Notepad, save with exactly that name, type **All files**). Check the number of parts on GitHub: the folder holds `studio-part-1.txt` up to the last one.
+3. Copy the parts, one by one, the same way (same GitHub folder `laptop/`; **Raw**, **Ctrl+A**, **Ctrl+C**, paste in Notepad, save with exactly that name, type **All files**):
+
+<!-- parts:start (written by npm run laptop; do not edit by hand) -->
+   - `studio-part-1.txt` (about 800 KB)
+   - `studio-part-2.txt` (about 114 KB)
+
+   When `py unpack.py` has finished (step 4) it prints a line `Checksum of all parts: ...`. You should see exactly: `05fcffaa28d973cd5179d8af8483cbc87a6b39258a4bf07a65141e075baa216a`
+   If it differs, a part is not the same as on GitHub (or is from another version): copy the parts again.
+<!-- parts:end -->
+
    - Careful: the name must end in `.txt`, not `.txt.txt`. Keep "Save as type" on **All files** and type the full name.
    - Each part is long (about 800 KB). That is normal. Wait until the page has fully loaded before Ctrl+A.
 4. Open a **Command Prompt** (Start menu, type `cmd`, Enter) and run:
@@ -32,7 +41,7 @@ If a part looks cut off when you copy it from GitHub's raw view (the end is miss
 
 ```
 cd /d C:\studio-setup\pdf-template-studio
-py -m http.server 8080 --bind 127.0.0.1 -d dist
+py -I -m http.server 8080 --bind 127.0.0.1 -d dist
 ```
 
 then open http://localhost:8080/studio.html. Other pages: `/fill/` and `/trade-ops/` on the same address.
@@ -46,11 +55,15 @@ cd /d C:\studio-setup
 py unpack.py --update --run
 ```
 
-`--update` replaces the project files in the existing folder and **removes project files that the new version no longer has** (it lists each one it removed). It only touches the project's own folders (`src`, `public`, `countries`, `forms`, `fill`, `trade-ops`, `pdfbuild`) and its top-level config and page files; `node_modules`, `dist` and anything else you put there are left alone. Your downloaded PDFs are elsewhere and are not touched.
+`--update` only works on a folder that an earlier `unpack.py` made (it contains a small file called `.pts-studio`, and a `package.json` named `pdf-template-studio`). On any other folder it stops and changes nothing, so it cannot delete your own files by mistake. If you made the folder with an older copy of `unpack.py`, create an empty file named `.pts-studio` in it, or unpack into a new folder instead.
+
+On such a folder `--update` replaces the project files and **removes project files that the new version no longer has** (it lists each one it removed). It only removes files inside the project's own folders (`src`, `public`, `countries`, `forms`, `fill`, `trade-ops`, `pdfbuild`) and the top-level config and page files (`package.json`, `package-lock.json`, `vite.config.ts`, `tsconfig.json`, `*.html`). `node_modules`, `dist`, shortcuts/links and any other file you put there are left alone. Your downloaded PDFs are elsewhere and are not touched.
+
+If the page does not load, or shows something that is not the Studio, another program may already be using port 8080: close it (or the other Command Prompt window that still runs the Studio) and start again.
 
 ## Without `--run`
 
-`py unpack.py` alone only unpacks and prints the three commands to run by hand (`npm ci`, `npm run build`, `py -m http.server 8080 --bind 127.0.0.1 -d dist`).
+`py unpack.py` alone only unpacks and prints the three commands to run by hand (`npm ci`, `npm run build`, `py -I -m http.server 8080 --bind 127.0.0.1 -d dist`).
 `py unpack.py --out D:\somewhere` puts the project in another folder.
 
 ## For the maintainer

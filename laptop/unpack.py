@@ -2,8 +2,8 @@
 
 Standard library only, Python 3.8+.  Usage (Windows):   py unpack.py            then follow the printed steps
     py unpack.py --out some-folder      choose the folder (default: pdf-template-studio next to this file)
-    py unpack.py --update               overwrite the files in an existing folder (newer parts) and remove project
-                                        files the new parts no longer have (never node_modules, dist or anything else)
+    py unpack.py --update               update a folder this script made earlier (it has a .pts-studio file): overwrite the
+                                        project files and remove project files the new parts no longer have
     py unpack.py --run                  unpack, then npm ci, npm run build, and start the Studio on port 8080
 
 Everything is checked BEFORE anything is written: every part's checksum, every file's checksum, every path.
@@ -13,11 +13,14 @@ import argparse
 import base64
 import binascii
 import hashlib
+import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
+import time
 import zlib
 from pathlib import Path
 
@@ -28,7 +31,10 @@ MAX_TOTAL_BYTES = 150_000_000
 HEAD = re.compile(r"^PTS-BUNDLE 1 part (\d+) of (\d+) sha256 ([0-9a-f]{64})$")
 FILE_HEAD = re.compile(r"^@@ ([0-9a-f]{64}) (\d+) (\S+)$")
 PATH_OK = re.compile(r"^[A-Za-z0-9._@+-]+(/[A-Za-z0-9._@+-]+)*$")  # no drive, backslash, leading slash, spaces
-# --update removes files the bundle no longer has, but only inside these (never node_modules/, dist/ or anything else)
+# The only paths a bundle may contain (this is what the generator produces), and the only ones --update may remove.
+MARKER = ".pts-studio"  # written by unpack.py; --update refuses a folder without it
+REPARSE = 0x400  # Windows FILE_ATTRIBUTE_REPARSE_POINT: junctions and other links that os.walk may follow
+RESERVED = re.compile(r"^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$", re.I)  # Windows device names, with or without an extension
 MANAGED_DIRS = ("src", "public", "countries", "forms", "fill", "trade-ops", "pdfbuild")
 MANAGED_ROOT = re.compile(r"^(package\.json|package-lock\.json|vite\.config\.ts|tsconfig\.json|[^/]+\.html)$")
 UTF16_BOMS = (bytes([255, 254]), bytes([254, 255]))  # Notepad's "Unicode" save
@@ -36,6 +42,30 @@ UTF16_BOMS = (bytes([255, 254]), bytes([254, 255]))  # Notepad's "Unicode" save
 
 class Stop(Exception):
     pass
+
+
+class Partial(Stop):
+    """Something failed after writing began (disk full, file locked): the folder may be incomplete."""
+
+
+def path_ok(path):
+    """A relative path the generator could have produced: inside a project folder, or one of the root files."""
+    if not PATH_OK.match(path):
+        return False
+    segs = path.split("/")
+    if any(x in (".", "..") or x.endswith(".") or RESERVED.match(x) for x in segs):
+        return False
+    return bool(MANAGED_ROOT.match(path)) if len(segs) == 1 else segs[0] in MANAGED_DIRS
+
+
+def is_link(path):
+    """A symlink, or on Windows a junction or any other reparse point: never followed, never changed."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    isj = getattr(os.path, "isjunction", None)
+    return stat.S_ISLNK(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & REPARSE) or bool(isj and isj(path))
 
 
 def read_part(path):
@@ -123,7 +153,7 @@ def unpack_files(parts):
                 if cur:
                     finish()
                 sha, size, path = m.group(1), int(m.group(2)), m.group(3)
-                if (not PATH_OK.match(path) or any(s in (".", "..") for s in path.split("/"))
+                if (not path_ok(path)
                         or path.lower() in seen or len(files) >= MAX_FILES or size > MAX_FILE_BYTES):
                     raise Stop("Refusing the file path %r in studio-part-%d.txt (not a safe relative path)." % (path, part))
                 seen.add(path.lower())
@@ -137,44 +167,133 @@ def unpack_files(parts):
     return files
 
 
-def write_files(files, out, update):
-    if out.is_symlink() or (out.exists() and not out.is_dir()):
-        raise Stop("%s exists and is not a folder." % out)
-    if out.exists() and any(out.iterdir()) and not update:
-        raise Stop("The folder %s is not empty. Use --update to overwrite its files, or --out other-folder." % out)
-    out.mkdir(parents=True, exist_ok=True)
-    root = out.resolve()
-    for path, data in files:
-        dest = root.joinpath(*path.split("/"))
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        parent = dest.parent.resolve()  # follows symlinks: must still be inside root
-        if dest.is_symlink() or (parent != root and root not in parent.parents):
+def check_target(out, update):
+    """-> True if `out` holds an earlier Studio that --update may change. Raises Stop otherwise."""
+    if is_link(out) or (os.path.lexists(out) and not os.path.isdir(out)):
+        raise Stop("%s exists and is not a folder (or it is a link)." % out)
+    try:
+        nonempty = os.path.isdir(out) and bool(os.listdir(out))
+    except OSError as e:
+        raise Stop("Cannot read the folder %s: %s" % (out, e))
+    if not nonempty:
+        return False
+    if not update:
+        raise Stop("The folder %s is not empty. Use --update to update a Studio folder made by this script, or --out other-folder." % out)
+    marker = os.path.join(out, MARKER)
+    if is_link(marker) or not os.path.isfile(marker):
+        raise Stop("The folder %s was not made by this unpack.py (it has no %s file), so --update will not touch it: it would delete files. "
+                   "If it is an older Studio folder from this script, create an empty file named %s in it and run again; otherwise use --out with a new folder."
+                   % (out, MARKER, MARKER))
+    pkg = os.path.join(out, "package.json")
+    if os.path.lexists(pkg):
+        try:
+            with open(pkg, "rb") as f:
+                name = json.loads(f.read(1000000).decode("utf-8-sig")).get("name")
+        except (OSError, ValueError, AttributeError):
+            name = None
+        if name != "pdf-template-studio":
+            raise Stop("The package.json in %s is not the Studio's (its name is %r), so --update will not touch the folder." % (out, name))
+    return True
+
+
+def check_destinations(files, root):
+    """Every destination, before anything is written: no link, no folder/file mix-up, nothing outside the folder."""
+    if not os.path.lexists(root):
+        return  # a new folder: nothing in it can be a link
+    top = os.path.normcase(root)
+    for path in [p for p, _ in files] + [MARKER]:
+        cur = root
+        for i, seg in enumerate(path.split("/")):
+            cur = os.path.join(cur, seg)
+            if not os.path.lexists(cur):
+                break
+            last = i == len(path.split("/")) - 1
+            if is_link(cur):
+                raise Stop("Refusing to write %s: %s is a link (shortcut), and it would leave the folder." % (path, seg))
+            if last and os.path.isdir(cur):
+                raise Stop("Refusing to write %s: there is a folder with that name where the file must go." % path)
+            if not last and not os.path.isdir(cur):
+                raise Stop("Refusing to write %s: %s is a file where a folder is needed." % (path, seg))
+        up = os.path.dirname(os.path.join(root, *path.split("/")))
+        while not os.path.lexists(up):
+            up = os.path.dirname(up)
+        real = os.path.normcase(os.path.realpath(up))
+        if real != top and not real.startswith(top + os.sep):
             raise Stop("Refusing to write %s: it would leave the folder." % path)
-        with open(str(dest), "wb") as f:
-            f.write(data)
-    return remove_stale(root, {p for p, _ in files}) if update else []
 
 
-def remove_stale(root, keep):
-    """Remove project files (inside MANAGED_DIRS and the root config files) that the bundle does not have."""
-    gone = []
-    for name in sorted(p.name for p in root.iterdir()):
-        p = root / name
-        if p.is_symlink() or not p.is_dir():
-            if MANAGED_ROOT.match(name) and name not in keep:
-                p.unlink()
+def find_stale(root, keep):
+    """Read-only. -> (files to remove, folders to remove once empty, links left alone). Paths are relative with /."""
+    gone, dirs, skipped = [], [], []
+
+    def scan(path, rel):  # True when the folder will be empty
+        empty = True
+        for n in sorted(os.listdir(path)):
+            f, r = os.path.join(path, n), rel + "/" + n
+            if is_link(f):
+                skipped.append(r)
+                empty = False
+            elif os.path.isdir(f):
+                if scan(f, r):
+                    dirs.append(r)
+                else:
+                    empty = False
+            elif r in keep:
+                empty = False
+            else:
+                gone.append(r)
+        return empty
+
+    for name in sorted(os.listdir(root)):
+        f = os.path.join(root, name)
+        if name in MANAGED_DIRS or MANAGED_ROOT.match(name):
+            if is_link(f):
+                skipped.append(name)
+            elif os.path.isdir(f):
+                if name in MANAGED_DIRS and scan(f, name):
+                    dirs.append(name)
+            elif name not in keep:
                 gone.append(name)
-        elif name in MANAGED_DIRS:
-            for here, dirs, names in os.walk(str(p), topdown=False, followlinks=False):
-                for n in names + [d for d in dirs if os.path.islink(os.path.join(here, d))]:
-                    f = os.path.join(here, n)
-                    rel = os.path.relpath(f, str(root)).replace(os.sep, "/")
-                    if rel not in keep:
-                        os.unlink(f)
-                        gone.append(rel)
-                if not os.listdir(here):
-                    os.rmdir(here)
-    return gone
+    return gone, dirs, skipped
+
+
+def write_files(files, out, update, checksum=""):
+    """Validate everything, then write. Raises Stop before the first change if anything is wrong. -> (removed, links left alone)."""
+    existing = check_target(out, update)
+    root = os.path.realpath(out)
+    try:
+        check_destinations(files, root)
+        gone, dirs, skipped = find_stale(root, {p for p, _ in files}) if existing else ([], [], [])
+    except OSError as e:
+        raise Stop("Cannot read %s: %s" % (out, e))
+    # ---- from here on, changes are made (stale files first, so a file whose name only differs in case is replaced, not deleted after)
+    try:
+        for r in gone:
+            os.unlink(os.path.join(root, *r.split("/")))
+        for r in dirs:
+            os.rmdir(os.path.join(root, *r.split("/")))
+        for path, data in files:
+            dest = os.path.join(root, *path.split("/"))
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            with open(dest, "wb") as f:
+                f.write(data)
+        with open(os.path.join(root, MARKER), "w") as f:
+            f.write("pdf-template-studio laptop bundle 1\nunpacked %s\nchecksum %s\n" % (time.strftime("%Y-%m-%d"), checksum))
+    except OSError as e:
+        raise Partial("Writing stopped part way (%s). The folder may be incomplete: delete it and run unpack.py again." % e)
+    return gone, skipped
+
+
+def trusted_npm(out):
+    """npm found on PATH, but never one sitting in the current folder, next to unpack.py or in the project folder (Windows looks there first)."""
+    npm = shutil.which("npm")
+    if not npm:
+        raise Stop("npm was not found. Install Node.js, then run again.")
+    here = os.path.normcase(os.path.realpath(os.path.dirname(npm)))
+    for bad in (os.getcwd(), str(Path(__file__).resolve().parent), str(out)):
+        if here == os.path.normcase(os.path.realpath(bad)) or here.startswith(os.path.normcase(os.path.realpath(bad)) + os.sep):
+            raise Stop("npm was found in %s, which is not a normal place for it. Refusing to run it." % bad)
+    return npm
 
 
 def main(argv=None):
@@ -187,28 +306,38 @@ def main(argv=None):
     here = Path(__file__).resolve().parent
     out = Path(a.out) if a.out else here / "pdf-template-studio"
     try:
-        files = unpack_files(load_parts(Path(a.parts) if a.parts else here))
-        removed = write_files(files, out, a.update)
+        parts = load_parts(Path(a.parts) if a.parts else here)
+        files = unpack_files(parts)
+        overall = hashlib.sha256()
+        for _, body in parts:
+            overall.update(("\n".join(body) + "\n").encode())
+        removed, skipped = write_files(files, str(out), a.update, overall.hexdigest())
     except Stop as e:
-        print("\nSTOP: %s\nNothing was %s.\n" % (e, "changed" if a.update else "written"), file=sys.stderr)
+        print("\nSTOP: %s\n%s" % (e, "" if isinstance(e, Partial) else "Nothing was %s.\n" % ("changed" if a.update else "written")), file=sys.stderr)
         return 1
     print("OK: %d files unpacked into %s" % (len(files), out))
+    print("Checksum of all parts: %s" % overall.hexdigest())
     for r in removed:
         print("Removed (no longer part of the Studio): %s" % r)
+    for r in skipped:
+        print("Left alone (a link or shortcut, not followed): %s" % r)
+    win = os.name == "nt"
+    serve = ["-I", "-m", "http.server", "8080", "--bind", "127.0.0.1", "-d", "dist"]  # -I: nothing in the current folder can shadow Python's own modules
     if not a.run:
-        print("\nNext, in a command prompt:\n  cd /d %s\n  npm ci\n  npm run build\n  py -m http.server 8080 --bind 127.0.0.1 -d dist\n"
-              "Then open http://localhost:8080/studio.html" % out)
+        print("\nNext, in a command prompt:\n  %s %s\n  npm ci\n  npm run build\n  %s %s\nThen open http://localhost:8080/studio.html"
+              % ("cd /d" if win else "cd", out, "py" if win else "python3", " ".join(serve)))
         return 0
-    npm = shutil.which("npm")
-    if not npm:
-        print("STOP: npm was not found. Install Node.js, then run again.", file=sys.stderr)
+    try:
+        npm = trusted_npm(out)
+    except Stop as e:
+        print("STOP: %s" % e, file=sys.stderr)
         return 1
-    for s in (["ci"], ["run", "build"]):
-        if subprocess.call([npm] + s, cwd=str(out)) != 0:
-            print("STOP: 'npm %s' failed (see above)." % " ".join(s), file=sys.stderr)
+    for st in (["ci"], ["run", "build"]):
+        if subprocess.call([npm] + st, cwd=str(out)) != 0:
+            print("STOP: 'npm %s' failed (see above)." % " ".join(st), file=sys.stderr)
             return 1
     print("\nOpen http://localhost:8080/studio.html  (press Ctrl+C to stop)")
-    return subprocess.call([sys.executable, "-m", "http.server", "8080", "--bind", "127.0.0.1", "-d", "dist"], cwd=str(out))
+    return subprocess.call([sys.executable] + serve, cwd=str(out))
 
 
 if __name__ == "__main__":
