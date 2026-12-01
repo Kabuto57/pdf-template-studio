@@ -52,7 +52,7 @@ export type Shape =
   | { t: "text"; s: string; x: number; y: number; size: number; bold: boolean; color: RGB }
   | { t: "line"; x1: number; y1: number; x2: number; y2: number; w: number; color: RGB }
   | { t: "rect"; x: number; y: number; w: number; h: number; fill?: RGB; border?: RGB; bw?: number; dash?: boolean };
-export interface Look { border?: RGB; bw?: number; bg?: RGB | null; hidden?: boolean; state?: string; caption?: string }
+export interface Look { border?: RGB; bw?: number; bg?: RGB | null; hidden?: boolean; state?: string; caption?: string; flags?: number }
 /** One clickable box of a field: rect = [x1, y1, x2, y2] (PDF points, y up from the page bottom). */
 export interface Widget extends Look { page: number; rect: [number, number, number, number] }
 export interface PdfField {
@@ -61,6 +61,8 @@ export interface PdfField {
   widgets: Widget[];
   tooltip?: string; required?: boolean; value?: string | number | boolean | null; options?: string[];
   multiline?: boolean; max?: number; size?: number; readOnly?: boolean; format?: string;
+  shrink?: boolean;   // the longest allowed answer would not fit the box: the PDF lets Acrobat shrink the text
+  script?: string;    // a section button: which of lc-form's button scripts it runs (src/smartform)
 }
 /** A drawn area: y is its BOTTOM edge. */
 export interface Box { page: number; x: number; y: number; w: number; h: number }
@@ -71,6 +73,7 @@ export interface Laid {
   sections: (Box & { si: number })[];         // one per section per page it is on
   questions: (Box & { id: string; si: number })[];
   rows: { si: number; ids: string[]; cols: number[]; of: number }[]; // the grid: each row's questions and their columns
+  qrExtra: Shape[];                            // the hidden page template for codes 3 and up (not one of `pages`)
   lastQuestionPage: number;
   spare: number;                               // room left at the end of the last page of questions
   qr: { page: number; slots: [number, number, number][]; button: [number, number] };
@@ -81,7 +84,7 @@ const optionWidth = (o: string) => 12 + width(safe(o), TEXT) + 10;
 
 /** Lays the form out (layout.py Layout.draw). `extra`: more height for some paragraph boxes. */
 function layOnce(form: Template, answers: Values, extra: Record<string, number>): Laid {
-  const out: Laid = { pages: [], fields: [], links: [], sections: [], questions: [], rows: [], lastQuestionPage: 0, spare: 0, qr: { page: 0, slots: [], button: [0, 0] } };
+  const out: Laid = { pages: [], fields: [], links: [], sections: [], questions: [], rows: [], qrExtra: [], lastQuestionPage: 0, spare: 0, qr: { page: 0, slots: [], button: [0, 0] } };
   const questions = form.sections.flatMap(s => s.fields);
   const byId = new Map(questions.map(q => [q.id, q]));
   const numbers = new Map(form.sections.flatMap((s, si) => s.fields.map((q, qi) => [q.id, `${si + 1}.${qi + 1}`] as const)));
@@ -214,6 +217,7 @@ function layOnce(form: Template, answers: Values, extra: Record<string, number>)
       addWidget(addField(q.id, "text", {
         tooltip: q.label, required: always, multiline: q.kind === "long", max: q.max, value, format: q.format, readOnly: !!q.words?.length,
         size: Math.min(TEXT, oneLine ? (TEXT * room) / Math.max(room, width(oneLine, TEXT)) : TEXT),
+        shrink: q.kind === "text" && room < width("N".repeat(q.max || 35), TEXT),
       }), x, y, w, h, look);
     }
   }
@@ -369,8 +373,8 @@ function layOnce(form: Template, answers: Values, extra: Record<string, number>)
       }
       const x0 = inner.x + inner.w - s.buttons.length * (BUTTON_W + 6) + 6;
       s.buttons.forEach((name, k) => {
-        const f = addField(`__s${index + 1}_${name.replace(/-/g, "_")}`, "button", { size: 8 });
-        addWidget(f, x0 + k * (BUTTON_W + 6), top - 2 - BUTTON_H, BUTTON_W, BUTTON_H, { caption: BUTTONS[name], border: ACCENT, bg: ACCENT, bw: 0 });
+        const f = addField(`__s${index + 1}_${name.replace(/-/g, "_")}`, "button", { size: 8, script: name });
+        addWidget(f, x0 + k * (BUTTON_W + 6), top - 2 - BUTTON_H, BUTTON_W, BUTTON_H, { caption: BUTTONS[name], border: ACCENT, bg: ACCENT, bw: 0, flags: 0 });
       });
       top -= BUTTON_ROW;
     }
@@ -460,6 +464,20 @@ function layOnce(form: Template, answers: Values, extra: Record<string, number>)
     rect(x, firstY, size, size, { border: RULE, bw: 0.5 });
   }
 
+  /** The extra QR code page: a hidden page template (not one of the pages), copied after the QR code page when more than 2 codes are needed. */
+  function drawQrExtra() {
+    newPage();
+    text("APPLICATION QR CODE (CONTINUED)", M, H - 56, 11, true);
+    let y = H - 70;
+    for (const l of wrap("More codes of the same application, continuing from the QR code page. The Bank scans every code, in order. Do not write on or fold the codes.", 8, W - 2 * M)) {
+      text(l, M, y, 8, false, GREY);
+      y -= 10;
+    }
+    line(M, 36, W - M, 36, 0.5, RULE);
+    text(safe(form.formCode || form.title), M, 24, 7, false, GREY);
+    out.qrExtra = out.pages.pop()!;
+  }
+
   function drawFooters() {
     const count = out.pages.length;
     out.pages.forEach((_, i) => {
@@ -480,6 +498,7 @@ function layOnce(form: Template, answers: Values, extra: Record<string, number>)
   out.lastQuestionPage = page;
   out.spare = top - BOTTOM;
   drawQrPage();
+  drawQrExtra();
   drawFooters();
   return out;
 }
