@@ -214,7 +214,9 @@ describe("1 to 16 QR codes: codes 3 and up on extra QR pages, two to a page, add
   /** The LC with valid answers, and `set(n)`: its long paragraphs make exactly `n` codes (the JSON is padded to a whole number of 2,300-byte codes). */
   async function lcOf() {
     const eng = await engineOf("lc_form.py"), longs = LC.form.sections.flatMap(s => s.fields).filter(q => q.kind === "long");
-    solve(eng, LC.form, { ...sampleFor(LC.form), ...Object.fromEntries(longs.map(q => [q.id, "X"])) });
+    // the enhanced LC (applicant Town and Country, 3rd party) has a richer sample: without a few optional answers its own base is just over one 2,300-byte code
+    const { contact_fax, beneficiary_contact, beneficiary_tel, ...sample } = sampleFor(LC.form);
+    solve(eng, LC.form, { ...sample, ...Object.fromEntries(longs.map(q => [q.id, "X"])) });
     return { eng, longs, set: (n: number) => longText(eng, longs, n) };
   }
   function longText(eng: Engine, longs: { id: string; max?: number }[], n: number) {

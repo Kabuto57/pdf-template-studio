@@ -1,6 +1,6 @@
 // The studio's canvas: PDFs written from the smart-form layout, the design review and the edits it makes.
 import { describe, expect, it } from "vitest";
-import { SMART_FORMS } from "../src/canvas/forms";
+import { LISTS, SMART_FORMS } from "../src/canvas/forms";
 import { layout } from "../src/canvas/layout";
 import { review } from "../src/canvas/review";
 import { minHeightFor, moveField, removeField, renameField } from "../src/canvas/edit";
@@ -106,5 +106,20 @@ describe("section min_height", () => {
     expect(minHeightFor(Number("3"), 100)).toBeUndefined();
     expect(minHeightFor(Number(""), 100)).toBeUndefined();
     expect(minHeightFor(Number("abc"), 100)).toBeUndefined();
+  });
+});
+
+describe("the enhanced LC (copied from lc-form's applicant-fields branch)", () => {
+  const lc = SMART_FORMS.find(f => f.file === "lc_form.py")!;
+  const ids = lc.form.sections.flatMap(s => s.fields).map(q => q.id);
+  it("has the applicant town / country and the 3rd party questions, and the canvas lays them out", () => {
+    expect(ids).toEqual(expect.arrayContaining(["applicant_town", "applicant_country", "third_party_name", "third_party_country"]));
+    const laid = layout(lc.form, lc.defaults);
+    expect(laid.questions.map(q => q.id)).toEqual(expect.arrayContaining(["applicant_town", "third_party_name"]));
+  });
+  it("offers ISO_COUNTRIES (249 two-letter codes) as a list next to CURRENCIES and COUNTRIES", () => {
+    expect(Object.keys(LISTS)).toEqual(["CURRENCIES", "COUNTRIES", "ISO_COUNTRIES"]);
+    expect(LISTS.ISO_COUNTRIES).toHaveLength(249);
+    expect(lc.form.sections.flatMap(s => s.fields).find(q => q.id === "applicant_country")!.options).toEqual(LISTS.ISO_COUNTRIES);
   });
 });

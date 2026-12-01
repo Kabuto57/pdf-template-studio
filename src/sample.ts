@@ -166,6 +166,8 @@ export function sampleFor(t: Template): Values {
     const ids = new Set(t.sections.flatMap(s => s.fields.map(f => f.id)));
     for (const side of ["shipment_from", "shipment_to"])
       if (ids.has(`${side}_port`)) { out[`${side}_port`] = out[`${side}_place`]; delete out[`${side}_place`]; }
+    // the applicant now has a Town and a 2-letter ISO Country (both mandatory)
+    if (ids.has("applicant_town")) Object.assign(out, { applicant_town: "SINGAPORE", applicant_country: "SG" });
     return out;
   }
   const out: Values = {};

@@ -58,7 +58,7 @@ def main(lc_form):
 
     lists = {}
     lc = importlib.import_module("lc_form")
-    for key in ("CURRENCIES", "COUNTRIES"):
+    for key in ("CURRENCIES", "COUNTRIES", "ISO_COUNTRIES"):
         lists[key] = getattr(lc, key)
 
     write("src/canvas/smartforms.json", {"lists": lists, "forms": forms})

@@ -22,6 +22,7 @@ import { formFile, formFileName } from "./form-file";
 import { readFormFile } from "./read-form-file";
 import { allFields, dependents, locate, minHeightFor, moveField, removeField, renameField, rulesOf, uniqueId } from "./edit";
 import { LISTS } from "./forms";
+const LIST_NAMES: Record<string, string> = { CURRENCIES: "Currencies", COUNTRIES: "Countries", ISO_COUNTRIES: "Country codes (2 letters)" };
 import { BAND, COLUMN_GAP, H, M, PAD, SECTION_GAP, W, layout, type Laid } from "./layout";
 import { pagesSvg } from "./render";
 import { review, type Issue } from "./review";
@@ -796,7 +797,7 @@ function questionPanel(f: Field): Node[] {
         }) }, ...(Object.keys(KINDS) as Kind[]).map(k => h("option", { value: k, selected: k === f.kind }, KINDS[k])))),
       opts,
       f.kind === "select" ? h("div", { className: "cv-inline" }, h("small", {}, "Fill with:"),
-        ...Object.keys(LISTS).map(n => h("button", { type: "button", className: "cv-small", onclick: () => edit(() => { f.options = [...LISTS[n as keyof typeof LISTS]]; }) }, n === "CURRENCIES" ? "Currencies" : "Countries"))) : "",
+        ...Object.keys(LISTS).map(n => h("button", { type: "button", className: "cv-small", onclick: () => edit(() => { f.options = [...LISTS[n as keyof typeof LISTS]]; }) }, LIST_NAMES[n] ?? n))) : "",
       keyBox(f),
     ),
     group("Rules", ...mandatoryEditor(f), ...lockEditor(f)),

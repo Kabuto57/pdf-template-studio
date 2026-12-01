@@ -321,9 +321,12 @@ The canvas copies lc-form's layout step (`layout.py`) into `src/canvas/layout.ts
 studio as in the PDF lc-form builds. After the forms or the layout change in lc-form:
 
 ```
-<lc-form folder>/.venv/bin/python scripts/smartforms.py <lc-form folder>   # forms, letter widths, test fixture
-npm test                                                                          # canvas-layout.test.ts compares every field
+<lc-form folder>/.venv/bin/python scripts/smartforms.py <lc-form folder>   # forms, lists (CURRENCIES, COUNTRIES, ISO_COUNTRIES), letter widths, test fixture
+<lc-form folder>/.venv/bin/python scripts/fill-engine.py <lc-form folder>   # the Acrobat scripts for the Fill page
+LC_FORM=<lc-form folder> npm test                                                 # canvas-layout.test.ts compares every field
 ```
+
+(The tests that run lc-form look for it in `~/Documents/lc-form`; `LC_FORM=<folder>` points them at another checkout, e.g. a branch you have not merged yet.)
 
 If `canvas-layout.test.ts` fails after a `layout.py` change, copy the change into `layout.ts` (same names, same order).
 

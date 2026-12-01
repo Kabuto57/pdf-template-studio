@@ -42,12 +42,12 @@ describe.skipIf(!browser)("the fill page in Chromium", () => {
     return { page, errors, external };
   }
   /** The LC's own sample answers, typed in the way a customer would. */
-  async function fillLc(page: any) {
+  async function fillLc(page: any, omit: string[] = []) {
     // a string, so vitest does not rewrite the import for node
     const { qs, s } = await page.evaluate(`import("/src/lc.ts").then(m => ({ qs: m.LC.template.sections.flatMap(x => x.fields), s: m.LC_SAMPLE }))`);
     for (const q of qs) {
       const v = s[q.id], box = page.locator(`[name="${q.id}"]`);
-      if (v === undefined || v === "" || v === false) continue;
+      if (v === undefined || v === "" || v === false || omit.includes(q.id)) continue;
       if (q.kind === "check") await box.check();
       else if (q.kind === "radio") await box.nth(q.options.indexOf(v)).check();
       else if (q.kind === "checks") for (const o of v) await page.locator(`[name="${q.id}__${q.options.indexOf(o)}"]`).check();
@@ -60,6 +60,10 @@ describe.skipIf(!browser)("the fill page in Chromium", () => {
       await port.pressSequentially(s[`${side}_place`]);
       await port.press("Tab");
     }
+    // the enhanced LC makes the applicant's Town and 2-letter Country mandatory (src/lc.ts's older copy has neither as mandatory)
+    await page.locator('[name="applicant_town"]').first().pressSequentially("SINGAPORE");
+    await page.locator('[name="applicant_town"]').first().press("Tab");
+    await page.locator('[name="applicant_country"]').first().selectOption("SG");
   }
   const dialogText = (page: any) => page.textContent("dialog.msg[open] p");
   const ok = (page: any) => page.locator("dialog.msg[open] button.primary").click();
@@ -254,8 +258,9 @@ describe.skipIf(!browser)("the fill page in Chromium", () => {
 
   it("a 9,000-character application: 4 codes (2 on the QR page, 2 on one extra page), the extra page goes when the answers shrink; the codes decode", async () => {
     const { page, errors } = await open();
-    await fillLc(page);
-    const long = (id: string, text: string) => page.fill(`[name="${id}"]`, text).then(() => page.keyboard.press("Tab"));
+    // three optional answers left out: the enhanced LC's sample is just over one code on its own, and the shrunk form must be back to one
+    await fillLc(page, ["contact_fax", "beneficiary_contact", "beneficiary_tel"]);
+    const long =(id: string, text: string) => page.fill(`[name="${id}"]`, text).then(() => page.keyboard.press("Tab"));
     await long("goods_description", "STEEL FITTINGS GRADE 316. ".repeat(230).slice(0, 4300));
     await long("additional_conditions", "NO TRANSHIPMENT OF THE GOODS. ".repeat(100).slice(0, 1800));
     const formPages = await page.locator(".pg").count();

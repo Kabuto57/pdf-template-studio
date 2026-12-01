@@ -23,8 +23,8 @@ export const document = function (app, color, display, console) {
 // methods. Plain ASCII characters only (the build checks this).
 // Every read or write of an Acrobat field is slow, so the code below avoids repeating them.
 // =====================================================================================================================
-var lcModel = {"application_date":{"kind":"date","label":"Date","hasRule":1,"always":1,"check":1},"lc_number":{"kind":"text","label":"Our documentary credit no. (e.g. 553010012345)","hasRule":1,"always":1,"check":["^\\d{12}$","should be a 12-digit reference number (e.g. 553010012345)"]},"amendment_no":{"kind":"text","label":"Amendment no.","check":["^\\d+$","should be a whole number"]},"applicant_name":{"kind":"text","label":"Applicant's name","hasRule":1,"always":1,"check":1},"applicant_address_1":{"kind":"text","label":"Applicant's address","check":1},"applicant_address_2":{"kind":"text","label":"Applicant's address (line 2)","check":1},"applicant_address_3":{"kind":"text","label":"Applicant's address (line 3)","check":1},"contact_name":{"kind":"text","label":"Contact person","hasRule":1,"always":1,"check":1},"contact_tel":{"kind":"text","label":"Tel no.","hasRule":1,"always":1,"check":["^\\+?[\\d ()-]*\\d[\\d ()-]*$","is not a phone number (digits, spaces, + - ( ) only)"]},"contact_fax":{"kind":"text","label":"Fax no.","hasRule":1,"always":1,"check":["^\\+?[\\d ()-]*\\d[\\d ()-]*$","is not a phone number (digits, spaces, + - ( ) only)"]},"beneficiary_name":{"kind":"text","label":"Beneficiary's name","check":1},"beneficiary_address_1":{"kind":"text","label":"Beneficiary's address","check":1},"beneficiary_address_2":{"kind":"text","label":"Beneficiary's address (line 2)","check":1},"beneficiary_address_3":{"kind":"text","label":"Beneficiary's address (line 3)","check":1},"amend_amount":{"kind":"check","label":"Amount of the DC"},"amount_change":{"kind":"radio","label":"The amount is","hasRule":1,"requiredIf":[["amend_amount",["true"],0]],"activeIf":[["amend_amount",["true"],0]]},"amount_change_currency":{"kind":"select","label":"Currency","hasRule":1,"requiredIf":[["amend_amount",["true"],0]],"activeIf":[["amend_amount",["true"],0]]},"amount_change_amount":{"kind":"text","label":"Amount","hasRule":1,"requiredIf":[["amend_amount",["true"],0]],"activeIf":[["amend_amount",["true"],0]],"check":["^\\d{1,3}(,?\\d{3})*(\\.\\d{1,2})?$","is not an amount"]},"amend_expiry_date":{"kind":"check","label":"The expiry date of the DC is extended to"},"expiry_date":{"kind":"date","label":"New expiry date","hasRule":1,"requiredIf":[["amend_expiry_date",["true"],0]],"activeIf":[["amend_expiry_date",["true"],0]],"check":1},"amend_shipment_date":{"kind":"check","label":"The latest shipment date is extended to"},"latest_shipment_date":{"kind":"date","label":"New latest shipment date","hasRule":1,"requiredIf":[["amend_shipment_date",["true"],0]],"activeIf":[["amend_shipment_date",["true"],0]],"check":1},"amend_partial_shipment":{"kind":"check","label":"Partial shipment is"},"partial_shipment":{"kind":"radio","label":"Partial shipment","hasRule":1,"requiredIf":[["amend_partial_shipment",["true"],0]],"activeIf":[["amend_partial_shipment",["true"],0]]},"amend_transhipment":{"kind":"check","label":"Transhipment is"},"transhipment":{"kind":"radio","label":"Transhipment","hasRule":1,"requiredIf":[["amend_transhipment",["true"],0]],"activeIf":[["amend_transhipment",["true"],0]]},"amend_presentation_period":{"kind":"check","label":"Presentation period is amended to"},"presentation_days":{"kind":"text","label":"Presentation period (days)","hasRule":1,"requiredIf":[["amend_presentation_period",["true"],0]],"activeIf":[["amend_presentation_period",["true"],0]],"check":["^\\d+$","should be a whole number"]},"other_amendments":{"kind":"long","label":"Other amendments","check":1},"amendment_charges":{"kind":"radio","label":"The amendment charge is for the account of","hasRule":1,"always":1},"charges_account":{"kind":"text","label":"and to be debited to our account no.","hasRule":1,"requiredIf":[["amendment_charges",["Applicant"],0]],"activeIf":[["amendment_charges",["Applicant"],0]],"check":["^\\d[\\d-]*\\d$|^\\d$","is not an account number (digits and - only)"]},"signatory_name":{"kind":"text","label":"Name of authorised signatory","check":1}};
-var lcDeps = {"application_date":["application_date","expiry_date","latest_shipment_date"],"lc_number":["lc_number"],"amendment_no":["amendment_no"],"applicant_name":["applicant_name"],"applicant_address_1":["applicant_address_1"],"applicant_address_2":["applicant_address_2"],"applicant_address_3":["applicant_address_3"],"contact_name":["contact_name"],"contact_tel":["contact_tel"],"contact_fax":["contact_fax"],"beneficiary_name":["beneficiary_name"],"beneficiary_address_1":["beneficiary_address_1"],"beneficiary_address_2":["beneficiary_address_2"],"beneficiary_address_3":["beneficiary_address_3"],"amend_amount":["amend_amount","amount_change","amount_change_currency","amount_change_amount"],"amount_change":["amount_change"],"amount_change_currency":["amount_change_currency"],"amount_change_amount":["amount_change_amount"],"amend_expiry_date":["amend_expiry_date","expiry_date"],"expiry_date":["expiry_date"],"latest_shipment_date":["expiry_date","latest_shipment_date"],"amend_shipment_date":["expiry_date","amend_shipment_date","latest_shipment_date"],"amend_partial_shipment":["amend_partial_shipment","partial_shipment"],"partial_shipment":["partial_shipment"],"amend_transhipment":["amend_transhipment","transhipment"],"transhipment":["transhipment"],"amend_presentation_period":["amend_presentation_period","presentation_days"],"presentation_days":["presentation_days"],"other_amendments":["other_amendments"],"amendment_charges":["amendment_charges","charges_account"],"charges_account":["charges_account"],"signatory_name":["signatory_name"]};
+var lcModel = {"application_date":{"kind":"date","label":"Date","hasRule":1,"always":1,"check":1},"lc_number":{"kind":"text","label":"Our documentary credit no. (e.g. 553010012345)","hasRule":1,"always":1,"check":["^\\d{12}$","should be a 12-digit reference number (e.g. 553010012345)"]},"amendment_no":{"kind":"text","label":"Amendment no.","check":["^\\d+$","should be a whole number"]},"applicant_name":{"kind":"text","label":"Applicant's name","hasRule":1,"always":1,"check":1},"applicant_name_2":{"kind":"text","label":"Applicant's name (line 2)","check":1},"applicant_name_3":{"kind":"text","label":"Applicant's name (line 3)","check":1},"applicant_name_4":{"kind":"text","label":"Applicant's name (line 4)","check":1},"applicant_address_1":{"kind":"text","label":"Applicant's address","check":1},"applicant_address_2":{"kind":"text","label":"Applicant's address (line 2)","check":1},"applicant_address_3":{"kind":"text","label":"Applicant's address (line 3)","check":1},"applicant_address_4":{"kind":"text","label":"Applicant's address (line 4)","check":1},"applicant_postal_code":{"kind":"text","label":"Postal code","check":1},"applicant_town":{"kind":"text","label":"Town","check":1},"contact_name":{"kind":"text","label":"Contact person","hasRule":1,"always":1,"check":1},"contact_tel":{"kind":"text","label":"Tel no.","hasRule":1,"always":1,"check":["^\\+?[\\d ()-]*\\d[\\d ()-]*$","is not a phone number (digits, spaces, + - ( ) only)"]},"contact_fax":{"kind":"text","label":"Fax no.","hasRule":1,"always":1,"check":["^\\+?[\\d ()-]*\\d[\\d ()-]*$","is not a phone number (digits, spaces, + - ( ) only)"]},"beneficiary_name":{"kind":"text","label":"Beneficiary's name","check":1},"beneficiary_address_1":{"kind":"text","label":"Beneficiary's address","check":1},"beneficiary_address_2":{"kind":"text","label":"Beneficiary's address (line 2)","check":1},"beneficiary_address_3":{"kind":"text","label":"Beneficiary's address (line 3)","check":1},"amend_amount":{"kind":"check","label":"Amount of the DC"},"amount_change":{"kind":"radio","label":"The amount is","hasRule":1,"requiredIf":[["amend_amount",["true"],0]],"activeIf":[["amend_amount",["true"],0]]},"amount_change_currency":{"kind":"select","label":"Currency","hasRule":1,"requiredIf":[["amend_amount",["true"],0]],"activeIf":[["amend_amount",["true"],0]]},"amount_change_amount":{"kind":"text","label":"Amount","hasRule":1,"requiredIf":[["amend_amount",["true"],0]],"activeIf":[["amend_amount",["true"],0]],"check":["^\\d{1,3}(,?\\d{3})*(\\.\\d{1,2})?$","is not an amount"]},"amend_expiry_date":{"kind":"check","label":"The expiry date of the DC is extended to"},"expiry_date":{"kind":"date","label":"New expiry date","hasRule":1,"requiredIf":[["amend_expiry_date",["true"],0]],"activeIf":[["amend_expiry_date",["true"],0]],"check":1},"amend_shipment_date":{"kind":"check","label":"The latest shipment date is extended to"},"latest_shipment_date":{"kind":"date","label":"New latest shipment date","hasRule":1,"requiredIf":[["amend_shipment_date",["true"],0]],"activeIf":[["amend_shipment_date",["true"],0]],"check":1},"amend_partial_shipment":{"kind":"check","label":"Partial shipment is"},"partial_shipment":{"kind":"radio","label":"Partial shipment","hasRule":1,"requiredIf":[["amend_partial_shipment",["true"],0]],"activeIf":[["amend_partial_shipment",["true"],0]]},"amend_transhipment":{"kind":"check","label":"Transhipment is"},"transhipment":{"kind":"radio","label":"Transhipment","hasRule":1,"requiredIf":[["amend_transhipment",["true"],0]],"activeIf":[["amend_transhipment",["true"],0]]},"amend_presentation_period":{"kind":"check","label":"Presentation period is amended to"},"presentation_days":{"kind":"text","label":"Presentation period (days)","hasRule":1,"requiredIf":[["amend_presentation_period",["true"],0]],"activeIf":[["amend_presentation_period",["true"],0]],"check":["^\\d+$","should be a whole number"]},"other_amendments":{"kind":"long","label":"Other amendments","check":1},"amendment_charges":{"kind":"radio","label":"The amendment charge is for the account of","hasRule":1,"always":1},"charges_account":{"kind":"text","label":"and to be debited to our account no.","hasRule":1,"requiredIf":[["amendment_charges",["Applicant"],0]],"activeIf":[["amendment_charges",["Applicant"],0]],"check":["^\\d[\\d-]*\\d$|^\\d$","is not an account number (digits and - only)"]},"signatory_name":{"kind":"text","label":"Name of authorised signatory","check":1}};
+var lcDeps = {"application_date":["application_date","expiry_date","latest_shipment_date"],"lc_number":["lc_number"],"amendment_no":["amendment_no"],"applicant_name":["applicant_name"],"applicant_name_2":["applicant_name_2"],"applicant_name_3":["applicant_name_3"],"applicant_name_4":["applicant_name_4"],"applicant_address_1":["applicant_address_1"],"applicant_address_2":["applicant_address_2"],"applicant_address_3":["applicant_address_3"],"applicant_address_4":["applicant_address_4"],"applicant_postal_code":["applicant_postal_code"],"applicant_town":["applicant_town"],"contact_name":["contact_name"],"contact_tel":["contact_tel"],"contact_fax":["contact_fax"],"beneficiary_name":["beneficiary_name"],"beneficiary_address_1":["beneficiary_address_1"],"beneficiary_address_2":["beneficiary_address_2"],"beneficiary_address_3":["beneficiary_address_3"],"amend_amount":["amend_amount","amount_change","amount_change_currency","amount_change_amount"],"amount_change":["amount_change"],"amount_change_currency":["amount_change_currency"],"amount_change_amount":["amount_change_amount"],"amend_expiry_date":["amend_expiry_date","expiry_date"],"expiry_date":["expiry_date"],"latest_shipment_date":["expiry_date","latest_shipment_date"],"amend_shipment_date":["expiry_date","amend_shipment_date","latest_shipment_date"],"amend_partial_shipment":["amend_partial_shipment","partial_shipment"],"partial_shipment":["partial_shipment"],"amend_transhipment":["amend_transhipment","transhipment"],"transhipment":["transhipment"],"amend_presentation_period":["amend_presentation_period","presentation_days"],"presentation_days":["presentation_days"],"other_amendments":["other_amendments"],"amendment_charges":["amendment_charges","charges_account"],"charges_account":["charges_account"],"signatory_name":["signatory_name"]};
 var lcState = {v: {}, st: {}};
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -956,7 +956,7 @@ function lcQrMatrix(text, part) {
 // the ZapfDingbats font (which prints as a black square) for each dark square, and a space for each light square.
 //   Codes 1 and 2 sit on the form's QR code page: rows "__qr1_0" ... "__qr1_176" and "__qr2_0" ... "__qr2_176".
 //   Codes 3 to 16 go two to a page on extra pages, which exist only while they are needed. lcDrawQr copies the hidden
-//   page template "qrx" (its rows are "__qrx_1_0" ... "__qrx_2_176") after the last page, with Template.spawn, and
+//   page template "qrx" (its rows are "__qrx_1_0" ... "__qrx_2_176") after the last page, with lcSpawnExtra, and
 //   deletes the extra pages it no longer needs. If the viewer refuses to delete a page, the page stays, empty and
 //   marked "not used", and is left out of printing (see lcLastPage).
 // The viewer renames a copied page's boxes (bRename: true), but each name still ends with the template's name, so
@@ -1009,6 +1009,42 @@ function lcSlot(d, extraPages, j) {
     if (prefix === undefined) return null;
     return d["getField"](prefix + rowName + "_" + what);
   };
+}
+
+// lcSpawnExtra(d, name, nPage): copies the hidden page template called name into the document, before page nPage
+// (0 = the first page; d.numPages = after the last one). The new page's boxes are renamed, as lcDrawQr needs.
+// Two ways, because the free Acrobat Reader is not known to allow the first (untested; Adobe's reference says the
+// template feature does not work in Reader, and whether the free Reader can copy pages is not known yet):
+//   1. Template.spawn, from d.getTemplate(name) (Acrobat 5 and later; getTemplate gives null when it finds no template).
+//   2. Doc.spawnPageFromTemplate(cTemplate, nPage, bRename, bOverlay), the older call (deprecated, same effect).
+//      Adobe's JavaScript reference (Doc.spawnPageFromTemplate):
+//      https://opensource.adobe.com/dc-acrobat-sdk-docs/library/jsapiref/doc.html#spawnpagefromtemplate
+// If neither is there, or both fail, this throws an Error that says which viewer would not do it, so Generate QR Code can
+// tell the user. Setting lcNoTemplateSpawn = true in the console skips way 1 (to try way 2 in Acrobat Pro).
+// build_all.py rewrites the call to lcSpawnExtra in lcDrawQr (the form's code in the name, the page to put it on), so
+// keep that call's spelling.
+function lcSpawnExtra(d, name, nPage) {
+  var template = null;
+  var firstError = null;
+  try {
+    if (typeof lcNoTemplateSpawn == "undefined" || !lcNoTemplateSpawn) template = d.getTemplate ? d.getTemplate(name) : null;
+    if (template) {
+      template.spawn({nPage: nPage, bRename: true, bOverlay: false});
+      return;
+    }
+  } catch (e) {
+    firstError = e;   // try the older call before giving up
+  }
+  try {
+    if (typeof d.spawnPageFromTemplate == "function") {
+      d.spawnPageFromTemplate(name, nPage, true, false);
+      return;
+    }
+  } catch (e2) {
+    firstError = e2;
+  }
+  throw new Error("this PDF viewer would not add the extra QR code page (" + app.viewerType + " " + app.viewerVersion + ")" +
+                  (firstError ? ": " + firstError : ""));
 }
 
 // How many extra pages n codes need. Example: 2 codes -> 0 extra pages; 3 or 4 codes -> 1; 5 or 6 -> 2.
@@ -1085,7 +1121,7 @@ function lcDrawQr(d, text) {
     extraNeeded = lcPagesFor(count);
     // Add the extra pages that are needed.
     while (pages.length < extraNeeded) {
-      d.getTemplate("qrx").spawn({nPage: d.numPages, bRename: true, bOverlay: false});
+      lcSpawnExtra(d, "qrx", d.numPages);
       newPages = lcExtra(d);
       if (newPages.length <= pages.length) throw new Error("the viewer did not add the page for QR code " + (2 * pages.length + 3));
       pages = newPages;
@@ -1138,6 +1174,15 @@ if (event.value !== "" && !/^\d+$/.test(event.value)) { app.alert("Amendment no.
 "applicant_name": { K: function (event, app) {
 if (!event.willCommit) { event.change = event.change.toUpperCase(); if (/[^A-Za-z0-9 .,\-/()':?+#&@%\r\n]/.test(event.change)) { event.rc = false; app.beep(0); } }
 } },
+"applicant_name_2": { K: function (event, app) {
+if (!event.willCommit) { event.change = event.change.toUpperCase(); if (/[^A-Za-z0-9 .,\-/()':?+#&@%\r\n]/.test(event.change)) { event.rc = false; app.beep(0); } }
+} },
+"applicant_name_3": { K: function (event, app) {
+if (!event.willCommit) { event.change = event.change.toUpperCase(); if (/[^A-Za-z0-9 .,\-/()':?+#&@%\r\n]/.test(event.change)) { event.rc = false; app.beep(0); } }
+} },
+"applicant_name_4": { K: function (event, app) {
+if (!event.willCommit) { event.change = event.change.toUpperCase(); if (/[^A-Za-z0-9 .,\-/()':?+#&@%\r\n]/.test(event.change)) { event.rc = false; app.beep(0); } }
+} },
 "applicant_address_1": { K: function (event, app) {
 if (!event.willCommit) { event.change = event.change.toUpperCase(); if (/[^A-Za-z0-9 .,\-/()':?+#&@%\r\n]/.test(event.change)) { event.rc = false; app.beep(0); } }
 } },
@@ -1145,6 +1190,15 @@ if (!event.willCommit) { event.change = event.change.toUpperCase(); if (/[^A-Za-
 if (!event.willCommit) { event.change = event.change.toUpperCase(); if (/[^A-Za-z0-9 .,\-/()':?+#&@%\r\n]/.test(event.change)) { event.rc = false; app.beep(0); } }
 } },
 "applicant_address_3": { K: function (event, app) {
+if (!event.willCommit) { event.change = event.change.toUpperCase(); if (/[^A-Za-z0-9 .,\-/()':?+#&@%\r\n]/.test(event.change)) { event.rc = false; app.beep(0); } }
+} },
+"applicant_address_4": { K: function (event, app) {
+if (!event.willCommit) { event.change = event.change.toUpperCase(); if (/[^A-Za-z0-9 .,\-/()':?+#&@%\r\n]/.test(event.change)) { event.rc = false; app.beep(0); } }
+} },
+"applicant_postal_code": { K: function (event, app) {
+if (!event.willCommit) { event.change = event.change.toUpperCase(); if (/[^A-Za-z0-9 .,\-/()':?+#&@%\r\n]/.test(event.change)) { event.rc = false; app.beep(0); } }
+} },
+"applicant_town": { K: function (event, app) {
 if (!event.willCommit) { event.change = event.change.toUpperCase(); if (/[^A-Za-z0-9 .,\-/()':?+#&@%\r\n]/.test(event.change)) { event.rc = false; app.beep(0); } }
 } },
 "contact_name": { K: function (event, app) {
@@ -1194,5 +1248,5 @@ if (event.value !== "" && !/^\d[\d-]*\d$|^\d$/.test(event.value)) { app.alert("a
 if (!event.willCommit) { event.change = event.change.toUpperCase(); if (/[^A-Za-z0-9 .,\-/()':?+#&@%\r\n]/.test(event.change)) { event.rc = false; app.beep(0); } }
 } }
 };
-export const ruleEvents = {"application_date__list": "U", "application_date": "Bl", "lc_number": "Bl", "amendment_no": "Bl", "applicant_name": "Bl", "applicant_address_1": "Bl", "applicant_address_2": "Bl", "applicant_address_3": "Bl", "contact_name": "Bl", "contact_tel": "Bl", "contact_fax": "Bl", "beneficiary_name": "Bl", "beneficiary_address_1": "Bl", "beneficiary_address_2": "Bl", "beneficiary_address_3": "Bl", "amend_amount": "U", "amount_change": "U", "amount_change_currency": "Bl", "amount_change_amount": "Bl", "amend_expiry_date": "U", "expiry_date__list": "U", "expiry_date": "Bl", "amend_shipment_date": "U", "latest_shipment_date__list": "U", "latest_shipment_date": "Bl", "amend_partial_shipment": "U", "partial_shipment": "U", "amend_transhipment": "U", "transhipment": "U", "amend_presentation_period": "U", "presentation_days": "Bl", "other_amendments": "Bl", "amendment_charges": "U", "charges_account": "Bl", "signatory_name": "Bl"};
+export const ruleEvents = {"application_date__list": "U", "application_date": "Bl", "lc_number": "Bl", "amendment_no": "Bl", "applicant_name": "Bl", "applicant_name_2": "Bl", "applicant_name_3": "Bl", "applicant_name_4": "Bl", "applicant_address_1": "Bl", "applicant_address_2": "Bl", "applicant_address_3": "Bl", "applicant_address_4": "Bl", "applicant_postal_code": "Bl", "applicant_town": "Bl", "contact_name": "Bl", "contact_tel": "Bl", "contact_fax": "Bl", "beneficiary_name": "Bl", "beneficiary_address_1": "Bl", "beneficiary_address_2": "Bl", "beneficiary_address_3": "Bl", "amend_amount": "U", "amount_change": "U", "amount_change_currency": "Bl", "amount_change_amount": "Bl", "amend_expiry_date": "U", "expiry_date__list": "U", "expiry_date": "Bl", "amend_shipment_date": "U", "latest_shipment_date__list": "U", "latest_shipment_date": "Bl", "amend_partial_shipment": "U", "partial_shipment": "U", "amend_transhipment": "U", "transhipment": "U", "amend_presentation_period": "U", "presentation_days": "Bl", "other_amendments": "Bl", "amendment_charges": "U", "charges_account": "Bl", "signatory_name": "Bl"};
 export const sectionButtons = {};
