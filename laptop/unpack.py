@@ -27,6 +27,9 @@ from pathlib import Path
 MAX_PART_BYTES = 4_000_000  # parts are ~800 KB; a bigger file is not one of ours
 MAX_FILES = 2000
 MAX_FILE_BYTES = 30_000_000
+MAX_SEGMENT = 100  # characters in one folder or file name
+MAX_RELATIVE = 180  # characters in a path inside the project
+MAX_ABSOLUTE = 250  # characters in the full path on disk (Windows stops at about 260)
 MAX_TOTAL_BYTES = 150_000_000
 HEAD = re.compile(r"^PTS-BUNDLE 1 part (\d+) of (\d+) sha256 ([0-9a-f]{64})$")
 FILE_HEAD = re.compile(r"^@@ ([0-9a-f]{64}) (\d+) (\S+)$")
@@ -54,6 +57,8 @@ def path_ok(path):
     if not PATH_OK.match(path):
         return False
     segs = path.split("/")
+    if len(path) > MAX_RELATIVE or any(len(x) > MAX_SEGMENT for x in segs):
+        return False
     if any(x in (".", "..") or x.endswith(".") or RESERVED.match(x) for x in segs):
         return False
     return bool(MANAGED_ROOT.match(path)) if len(segs) == 1 else segs[0] in MANAGED_DIRS
@@ -197,8 +202,22 @@ def check_target(out, update):
     return True
 
 
+def check_conflicts(files):
+    """A path that is also a folder of another path (src/a and src/a/b), ignoring case: one of them cannot be written."""
+    names = {p.lower() for p, _ in files}
+    for p, _ in files:
+        segs = p.lower().split("/")
+        for i in range(1, len(segs)):
+            if "/".join(segs[:i]) in names:
+                raise Stop("The bundle is inconsistent: %s is both a file and a folder. Copy the parts again." % "/".join(p.split("/")[:i]))
+
+
 def check_destinations(files, root):
     """Every destination, before anything is written: no link, no folder/file mix-up, nothing outside the folder."""
+    for path in [p for p, _ in files]:
+        if len(os.path.join(root, *path.split("/"))) > MAX_ABSOLUTE:
+            raise Stop("The path of %s would be too long for Windows (over %d characters). Unpack into a shorter folder, for example --out C:\\studio."
+                       % (path, MAX_ABSOLUTE))
     if not os.path.lexists(root):
         return  # a new folder: nothing in it can be a link
     top = os.path.normcase(root)
@@ -211,6 +230,8 @@ def check_destinations(files, root):
             last = i == len(path.split("/")) - 1
             if is_link(cur):
                 raise Stop("Refusing to write %s: %s is a link (shortcut), and it would leave the folder." % (path, seg))
+            if last and os.path.isfile(cur) and os.lstat(cur).st_nlink > 1:
+                raise Stop("Refusing to write %s: the file has more than one name (a hard link), so writing it would also change the other." % path)
             if last and os.path.isdir(cur):
                 raise Stop("Refusing to write %s: there is a folder with that name where the file must go." % path)
             if not last and not os.path.isdir(cur):
@@ -221,6 +242,13 @@ def check_destinations(files, root):
         real = os.path.normcase(os.path.realpath(up))
         if real != top and not real.startswith(top + os.sep):
             raise Stop("Refusing to write %s: it would leave the folder." % path)
+
+
+def same_file(a, b):
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
 
 
 def find_stale(root, keep):
@@ -247,21 +275,30 @@ def find_stale(root, keep):
                 gone.append(r)
         return empty
 
+    canon = {d.lower(): d for d in MANAGED_DIRS}
     for name in sorted(os.listdir(root)):
         f = os.path.join(root, name)
-        if name in MANAGED_DIRS or MANAGED_ROOT.match(name):
-            if is_link(f):
-                skipped.append(name)
-            elif os.path.isdir(f):
-                if name in MANAGED_DIRS and scan(f, name):
-                    dirs.append(name)
-            elif name not in keep:
-                gone.append(name)
+        cname = canon.get(name.lower())
+        # "Src" counts as the project's src only where it is the very folder the writes land in (a case-insensitive disk)
+        if cname and (name == cname or same_file(f, os.path.join(root, cname))):
+            kind = cname
+        elif MANAGED_ROOT.match(name):
+            kind = name
+        else:
+            continue
+        if is_link(f):
+            skipped.append(kind)
+        elif os.path.isdir(f):
+            if cname and scan(f, cname):
+                dirs.append(cname)
+        elif kind not in keep:
+            gone.append(name)
     return gone, dirs, skipped
 
 
 def write_files(files, out, update, checksum=""):
     """Validate everything, then write. Raises Stop before the first change if anything is wrong. -> (removed, links left alone)."""
+    check_conflicts(files)
     existing = check_target(out, update)
     root = os.path.realpath(out)
     try:
@@ -292,6 +329,7 @@ def trusted_npm(out):
     npm = shutil.which("npm")
     if not npm:
         raise Stop("npm was not found. Install Node.js, then run again.")
+    npm = os.path.abspath(npm)  # a relative PATH entry means something else once npm runs inside the project folder
     here = os.path.normcase(os.path.realpath(os.path.dirname(npm)))
     for bad in (os.getcwd(), str(Path(__file__).resolve().parent), str(out)):
         if here == os.path.normcase(os.path.realpath(bad)) or here.startswith(os.path.normcase(os.path.realpath(bad)) + os.sep):
@@ -304,6 +342,7 @@ def main(argv=None):
     ap.add_argument("--out", help="target folder (default: pdf-template-studio next to this file)")
     ap.add_argument("--update", action="store_true", help="overwrite files in an existing folder")
     ap.add_argument("--run", action="store_true", help="then run npm ci, npm run build and start the Studio")
+    ap.add_argument("--checksum", help="the 'Checksum of all parts' from the README; unpacking stops if it differs (and --run does not ask)")
     ap.add_argument("--parts", help="folder holding the parts (default: next to this file)")
     a = ap.parse_args(argv)
     here = Path(__file__).resolve().parent
@@ -314,6 +353,17 @@ def main(argv=None):
         overall = hashlib.sha256()
         for _, body in parts:
             overall.update(("\n".join(body) + "\n").encode())
+        if a.checksum and a.checksum.strip().lower() != overall.hexdigest():
+            raise Stop("The checksum of the parts is %s, not the %s you gave. The parts are not the ones in the README: copy them again."
+                       % (overall.hexdigest(), a.checksum.strip()))
+        if a.run and not a.checksum:  # npm runs code from the parts: let the person compare first, before anything is written or run
+            print("Checksum of all parts: %s" % overall.hexdigest())
+            try:
+                yes = input("Does this match the checksum in the README? Type yes to continue: ").strip().lower() == "yes"
+            except EOFError:
+                yes = False
+            if not yes:
+                raise Stop("You did not confirm the checksum, so nothing was unpacked or run. Copy the parts again if it differs, or run again and type yes.")
         removed, skipped = write_files(files, str(out), a.update, overall.hexdigest())
     except Stop as e:
         print("\nSTOP: %s\n%s" % (e, "" if isinstance(e, Partial) else "Nothing was %s.\n" % ("changed" if a.update else "written")), file=sys.stderr)

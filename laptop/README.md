@@ -17,7 +17,7 @@ PDFs you download from it are made on your laptop, so the download works.
    - `studio-part-1.txt` (about 800 KB)
    - `studio-part-2.txt` (about 114 KB)
 
-   When `py unpack.py` has finished (step 4) it prints a line `Checksum of all parts: ...`. You should see exactly: `05fcffaa28d973cd5179d8af8483cbc87a6b39258a4bf07a65141e075baa216a`
+   In step 4 `py unpack.py --run` prints a line `Checksum of all parts: ...` and asks whether it matches. You should see exactly: `05fcffaa28d973cd5179d8af8483cbc87a6b39258a4bf07a65141e075baa216a`
    If it differs, a part is not the same as on GitHub (or is from another version): copy the parts again.
 <!-- parts:end -->
 
@@ -30,7 +30,8 @@ PDFs you download from it are made on your laptop, so the download works.
    py unpack.py --run
    ```
 
-   It checks every part, writes the project into `C:\studio-setup\pdf-template-studio`, installs what it needs (`npm ci`), builds it (`npm run build`), and starts the Studio. This takes a few minutes the first time. Just before the Studio starts it prints `Checksum of all parts: ...` again: compare it with the value in step 3. If it differs, press Ctrl+C and copy the parts again. (To check first and install later, run `py unpack.py` alone: it prints the checksum right away; then run `py unpack.py --update --run`.)
+   First it checks every part and prints `Checksum of all parts: ...`, then asks **Does this match the checksum in the README? Type yes to continue:**. Compare it with the value in step 3 (letter by letter at the start and the end is enough). If it matches, type `yes` and press Enter. If it does not, press Enter without typing yes: nothing is unpacked or run, and you copy the parts again. After `yes` it writes the project into `C:\studio-setup\pdf-template-studio`, installs what it needs (`npm ci`), builds it (`npm run build`), and starts the Studio. This takes a few minutes the first time.
+   (If you would rather not be asked, add the value: `py unpack.py --run --checksum <the value from step 3>`. It stops at once if the parts do not match.)
 5. Open **http://localhost:8080/studio.html** in your browser. Leave the Command Prompt window open while you use it (Ctrl+C in it stops the Studio).
 
 If `py unpack.py` stops with a message starting **STOP**, nothing was written. The message names the part that was damaged while copying (for example `studio-part-2.txt is damaged`). Copy just that part again and re-run the same command.
@@ -54,6 +55,8 @@ Copy the new `studio-part-*.txt` files over the old ones (and `unpack.py` if it 
 cd /d C:\studio-setup
 py unpack.py --update --run
 ```
+
+(It asks you to compare the checksum again, as in step 4; the value is in the list in step 3 of this page.)
 
 `--update` only works on a folder that an earlier `unpack.py` made (it contains a small file called `.pts-studio`, and a `package.json` named `pdf-template-studio`). On any other folder it stops and changes nothing, so it cannot delete your own files by mistake. If you made the folder with an older copy of `unpack.py`, the simplest fix is to unpack into a new folder instead (for example `py unpack.py --out C:\studio-setup\studio-new`) and use that one from now on. Or, to keep the old folder, create the empty marker file with these exact commands (do **not** use Notepad for this: it would save `.pts-studio.txt`, which does not count):
 

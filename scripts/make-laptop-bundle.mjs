@@ -60,7 +60,7 @@ export function overallSha(parts) {
 export function readmeBlock(parts) {
   return [...parts.map(p => `   - \`${p.name}\` (about ${Math.round(p.text.length / 1000)} KB)`),
     "",
-    `   When \`py unpack.py\` has finished (step 4) it prints a line \`Checksum of all parts: ...\`. You should see exactly: \`${overallSha(parts)}\``,
+    `   In step 4 \`py unpack.py --run\` prints a line \`Checksum of all parts: ...\` and asks whether it matches. You should see exactly: \`${overallSha(parts)}\``,
     "   If it differs, a part is not the same as on GitHub (or is from another version): copy the parts again."].join("\n");
 }
 

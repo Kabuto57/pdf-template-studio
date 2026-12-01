@@ -4,9 +4,9 @@
 // plain message and CHANGES NOTHING.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 
@@ -69,6 +69,7 @@ const forge = (body: string[], num = 1, total = 1): Part => {
 /** The body lines (without the part line) of a one-part bundle of these files. */
 const bodyOf = (files: RepoFile[]) => (gen.buildParts(files) as Part[])[0].text.split(NL).slice(1, -1);
 const hello = (path = "src/a.txt", text = "hello"): RepoFile => ({ path, data: Buffer.from(text) });
+const HELLO_SUM: string = gen.overallSha(gen.buildParts([hello()])); // what --checksum must say for a bundle of just hello()
 const PKG: RepoFile = { path: "package.json", data: Buffer.from(JSON.stringify({ name: "pdf-template-studio" })) };
 const setParts = (d: string, files: RepoFile[]) => {
   for (const f of readdirSync(d)) if (/^studio-part-/.test(f)) rmSync(join(d, f));
@@ -417,7 +418,7 @@ describe("laptop bundle", () => {
 
   it.skipIf(!PY)("--run installs, builds, then serves on 127.0.0.1 only, with -I (npm and the server are stubbed)", () => {
     const setup = ["unpack.shutil.which = lambda n: '/stub/bin/npm'", "unpack.subprocess.call = lambda cmd, cwd=None: seen.append(cmd[1:]) or 0"].join(NL);
-    const r = unpackWith(folder(gen.buildParts([hello()])), setup, "--run");
+    const r = unpackWith(folder(gen.buildParts([hello()])), setup, "--checksum", HELLO_SUM, "--run");
     expect(r.code).toBe(0);
     const calls = r.stdout.match(/SEEN (.*)/)![1];
     expect(calls).toContain("['ci']");
@@ -431,7 +432,7 @@ describe("laptop bundle", () => {
       const d = folder(gen.buildParts([hello()]));
       const other = tmp(); // a project folder somewhere else (--out), so only the project-folder check can catch an npm there
       const setup = [`d = ${JSON.stringify(d)}`, `other = ${JSON.stringify(other)}`, `unpack.shutil.which = lambda n: ${where} + '/npm.cmd'`, "unpack.subprocess.call = lambda cmd, cwd=None: seen.append(cmd) or 0"].join(NL);
-      const r = unpackWith(d, setup, ...(where.startsWith("other") ? ["--out", other] : []), "--run");
+      const r = unpackWith(d, setup, ...(where.startsWith("other") ? ["--out", other] : []), "--checksum", HELLO_SUM, "--run");
       expect(r.code, where).toBe(1);
       expect(r.err, where).toContain("Refusing to run it");
       expect(r.stdout, where).toContain("SEEN []");
@@ -443,10 +444,119 @@ describe("laptop bundle", () => {
     const elsewhere = tmp(); // where npm.cmd sits, and where the command is started from
     const setup = ["import os", `os.chdir(${JSON.stringify(elsewhere)})`, `unpack.shutil.which = lambda n: ${JSON.stringify(join(elsewhere, "npm.cmd"))}`,
       "unpack.subprocess.call = lambda cmd, cwd=None: seen.append(cmd) or 0"].join(NL);
-    const r = unpackWith(d, setup, "--run");
+    const r = unpackWith(d, setup, "--checksum", HELLO_SUM, "--run");
     expect(r.code).toBe(1);
     expect(r.err).toContain("Refusing to run it");
     expect(r.stdout).toContain("SEEN []");
+  });
+
+  it.skipIf(!PY)("--run shows the checksum and asks before anything is unpacked or run; only 'yes' continues", () => {
+    const stubs = ["unpack.shutil.which = lambda n: '/stub/bin/npm'", "unpack.subprocess.call = lambda cmd, cwd=None: seen.append(cmd[1:]) or 0"];
+    const parts = gen.buildParts([hello()]);
+    for (const answer of [null, "no", "", "y", "yes please"]) { // null: no input at all (end of input)
+      const d = folder(parts);
+      const ask = answer === null ? "" : `import builtins\nbuiltins.input = lambda p='': ${JSON.stringify(answer)}`;
+      const r = unpackWith(d, [...stubs, ask].join(NL), "--run");
+      expect(r.code, String(answer)).toBe(1);
+      expect(r.err, String(answer)).toContain("did not confirm");
+      expect(r.stdout, String(answer)).toContain("Checksum of all parts: " + HELLO_SUM);
+      expect(r.stdout, String(answer)).toContain("SEEN []"); // npm was not run
+      expect(existsSync(join(d, "out")), String(answer)).toBe(false); // nothing unpacked either
+    }
+    const d = folder(parts);
+    const r = unpackWith(d, [...stubs, "import builtins\nbuiltins.input = lambda p='': ' Yes '"].join(NL), "--run");
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("['ci']");
+  });
+
+  it.skipIf(!PY)("--checksum: the right value skips the question, a wrong one refuses before anything is written", () => {
+    const stubs = ["unpack.shutil.which = lambda n: '/stub/bin/npm'", "unpack.subprocess.call = lambda cmd, cwd=None: seen.append(cmd[1:]) or 0"].join(NL);
+    const d = folder(gen.buildParts([hello()]));
+    const bad = unpackWith(d, stubs, "--checksum", "0".repeat(64), "--run");
+    expect(bad.code).toBe(1);
+    expect(bad.err).toContain("not the ");
+    expect(bad.stdout).toContain("SEEN []");
+    expect(existsSync(join(d, "out"))).toBe(false);
+    const plain = unpack(d, "--checksum", "f".repeat(64)); // also without --run
+    expect(plain.code).toBe(1);
+    expect(existsSync(join(d, "out"))).toBe(false);
+    expect(unpackWith(d, stubs, "--checksum", HELLO_SUM.toUpperCase(), "--run").code).toBe(0);
+  });
+
+  it.skipIf(!PY)("--run runs the npm it checked: a relative PATH entry is made absolute first", () => {
+    const base = tmp();
+    mkdirSync(join(base, "bin")); mkdirSync(join(base, "work"));
+    writeFileSync(join(base, "bin/npm"), "#!/bin/sh\n"); chmodSync(join(base, "bin/npm"), 0o755);
+    const d = folder(gen.buildParts([hello()]));
+    const setup = ["import os", `os.chdir(${JSON.stringify(join(base, "work"))})`, "os.environ['PATH'] = '../bin'",
+      "unpack.subprocess.call = lambda cmd, cwd=None: seen.append(cmd[0]) or 0"].join(NL);
+    const r = unpackWith(d, setup, "--checksum", HELLO_SUM, "--run");
+    expect(r.code).toBe(0);
+    const ran: string = r.stdout.match(/SEEN \['([^']+)'/)![1];
+    expect(isAbsolute(ran), ran).toBe(true);
+    expect(realpathSync(ran)).toBe(realpathSync(join(base, "bin/npm")));
+  });
+
+  it.skipIf(!PY)("refuses names and paths that are too long, before changing anything", () => {
+    const d0 = folder([]);
+    const code = (p: string) => py(d0, `print(unpack.path_ok(${JSON.stringify(p)}))`).stdout.trim();
+    expect(code("src/" + "a".repeat(100))).toBe("True");
+    expect(code("src/" + "a".repeat(101))).toBe("False");
+    expect(code("src/" + "a".repeat(100) + "/" + "b".repeat(75))).toBe("True"); // 180
+    expect(code("src/" + "a".repeat(100) + "/" + "b".repeat(76))).toBe("False"); // 181
+    // a long name in the bundle, in a Studio folder with a stale file: nothing is removed or written first
+    const d = studio([hello("src/keep.ts"), hello("src/stale.ts")]);
+    setParts(d, [PKG, hello("src/keep.ts", "new"), hello("src/" + "a".repeat(300))]);
+    changesNothing(d, () => unpack(d, "--update"), "not a safe relative path");
+    // a short bundle path, but the folder it is unpacked into is too deep
+    setParts(d, [PKG, hello("src/keep.ts")]);
+    const deep = join(d, "o".repeat(90), "o".repeat(90), "o".repeat(40));
+    const before = snap(d);
+    const r = unpack(d, "--out", deep);
+    fails("too long", r, "too long for Windows");
+    expect(r.err).toContain("C:\\studio");
+    expect(snap(d)).toEqual(before);
+  });
+
+  it.skipIf(!PY)("refuses to write through a hard link (it would change the other name too)", () => {
+    const d = studio([hello("src/keep.ts")]);
+    const victim = join(tmp(), "victim.txt");
+    writeFileSync(victim, "PRECIOUS");
+    linkSync(victim, join(d, "out/src/main.ts"));
+    setParts(d, [PKG, hello("src/keep.ts", "new"), hello("src/main.ts", "x")]);
+    changesNothing(d, () => unpack(d, "--update"), "hard link");
+    expect(readFileSync(victim, "utf8")).toBe("PRECIOUS");
+  });
+
+  it.skipIf(!PY)("refuses a bundle where one path is also a folder of another, even in an existing empty folder", () => {
+    for (const pair of [["src/a", "src/a/b"], ["src/A", "src/a/b"], ["src/a", "src/A/b"], ["src/a/b/c", "src/A/b"]]) {
+      const d = folder(gen.buildParts([hello(pair[0]), hello(pair[1])]));
+      mkdirSync(join(d, "out"));
+      changesNothing(d, () => unpack(d), "is both a file and a folder");
+    }
+  });
+
+  it.skipIf(!PY || !caseInsensitiveFs)("--update cleans the folder the writes land in even when the disk lists it as Src", () => {
+    const d = studio([hello("src/keep.ts")]);
+    renameSync(join(d, "out/src"), join(d, "out/tmp-src")); renameSync(join(d, "out/tmp-src"), join(d, "out/Src"));
+    expect(readdirSync(join(d, "out")).includes("Src")).toBe(true);
+    writeFileSync(join(d, "out/Src/stale.ts"), "old");
+    const r = unpack(d, "--update");
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("Removed (no longer part of the Studio): src/stale.ts");
+    expect(existsSync(join(d, "out/src/stale.ts"))).toBe(false);
+    expect(existsSync(join(d, "out/src/keep.ts"))).toBe(true);
+  });
+
+  it.skipIf(!PY || !caseInsensitiveFs)("--update does not clean a folder that only looks like the project's (different folder from the one written to)", () => {
+    const d = studio([hello("src/keep.ts")]);
+    renameSync(join(d, "out/src"), join(d, "out/tmp-src")); renameSync(join(d, "out/tmp-src"), join(d, "out/Src"));
+    writeFileSync(join(d, "out/Src/stale.ts"), "mine");
+    // as on a case-sensitive disk: "Src" and "src" are two folders
+    const r = unpackWith(d, "unpack.os.path.samefile = lambda a, b: False", "--update");
+    expect(r.code).toBe(0);
+    expect(r.stdout).not.toContain("Removed (no longer part of the Studio): src/stale.ts");
+    expect(readFileSync(join(d, "out/Src/stale.ts"), "utf8")).toBe("mine");
   });
 
   it.skipIf(!PY)("unpack.py prints the one checksum over all parts that the generator puts in the README", () => {
