@@ -41,8 +41,10 @@ const strings = (x: unknown): x is string[] => Array.isArray(x) && x.every(s => 
 function only(where: string, o: Record<string, unknown>, allowed: string[]) {
   for (const k of Object.keys(o)) if (!allowed.includes(k)) throw new Error(`${where}: "${k}" is not a setting (use ${allowed.map(a => `"${a}"`).join(", ")})`);
 }
-export function readCountry(raw: unknown): CountryFile {
+/** `base`: the Base file (countries/BASE.json): the same changes, but no "country" and no "name"; read with country "". */
+export function readCountry(raw: unknown, base = false): CountryFile {
   if (!obj(raw)) throw new Error("the file is not a JSON object");
+  if (base) { only("the file", raw, ["menu", "forms"]); return { ...readCountry({ country: "XX", ...raw }), country: "" }; }
   only("the file", raw, ["country", "name", "menu", "forms"]);
   if (typeof raw.country !== "string" || !/^[A-Z]{2}$/.test(raw.country)) throw new Error('"country" must be two capital letters, e.g. "HK"');
   if (raw.name !== undefined && typeof raw.name !== "string") throw new Error('"name" must be text');
@@ -127,23 +129,34 @@ export const countryCode = (code: string | undefined, cc: string) => code?.repla
  *  (a form the country leaves as it is keeps the base version: it is the same form). */
 export function forCountry(base: Template, ch: FormChanges, cc: string, where?: string): { form: Template; stale: string[] } {
   const { form, stale } = applyChanges(base, ch, where);
-  if (!Object.keys(tidy(ch)).length) return { form, stale };
+  if (!cc || !Object.keys(tidy(ch)).length) return { form, stale }; // no country (Base's own changes) or no changes: the version stays the base's
   const formCode = countryCode(form.formCode, cc);
   if (form.formCode && !/v\d/.test(form.formCode)) stale.push(`${where ?? "the form"}: its form code has no version, so its QR code cannot say "${cc}"`);
   return { form: { ...form, formCode }, stale };
 }
 
-/** Every smart form as one country has it. */
-export function mergeCountry(base: SmartForm[], c: CountryFile): { forms: SmartForm[]; stale: string[]; menu: MenuOptions } {
-  const stale: string[] = [];
-  for (const file of Object.keys(c.forms ?? {})) if (!base.some(f => f.file === file)) stale.push(`forms[${JSON.stringify(file)}]: there is no such form`);
+/** Every smart form as one country has it (country "": the Base file's changes on lc-form's forms, with no country in the version).
+ *  `who` names the file in the stale messages. */
+export function mergeCountry(base: SmartForm[], c: CountryFile, who = ""): { forms: SmartForm[]; stale: string[]; menu: MenuOptions } {
+  const stale: string[] = [], say = (m: string) => (who ? `${who}: ${m}` : m);
+  for (const file of Object.keys(c.forms ?? {})) if (!base.some(f => f.file === file)) stale.push(say(`forms[${JSON.stringify(file)}]: there is no such form`));
   const forms = base.map(f => {
     const { form, stale: s } = forCountry(f.form, c.forms?.[f.file] ?? {}, c.country, `forms[${JSON.stringify(f.file)}]`);
-    stale.push(...s);
+    stale.push(...s.map(say));
     const ids = new Set(allFields(form).map(q => q.id));
     return { ...f, form, defaults: Object.fromEntries(Object.entries(f.defaults).filter(([k]) => ids.has(k))) };
   });
-  return { forms, ...menuOf(c, stale) };
+  const m = menuOf(c, []);
+  return { forms, stale: [...stale, ...m.stale.map(say)], menu: m.menu };
+}
+
+/** What the Studio shows: lc-form's forms, then the Base file's changes, then (for a country) that country's: a country's change to a
+ *  question wins over Base's, and a Base change to a question the country left alone shows in the country. */
+export function mergeVersion(lc: SmartForm[], base: CountryFile, country?: CountryFile): { forms: SmartForm[]; stale: string[]; menu: MenuOptions } {
+  const b = mergeCountry(lc, base, "BASE.json");
+  if (!country) return b;
+  const c = mergeCountry(b.forms, country);
+  return { forms: c.forms, stale: [...b.stale, ...c.stale], menu: { title: c.menu.title ?? b.menu.title, files: c.menu.files ?? b.menu.files } };
 }
 
 /** The country's menu: its title and form files (in order); the menu groups stay as in the base menu. */

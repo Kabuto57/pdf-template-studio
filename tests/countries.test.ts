@@ -1,12 +1,12 @@
 // Country versions of the smart forms: the merge, the recording of edits, the country file, and the PDFs a country exports.
 import { PDFDocument, PDFName, PDFRawStream, PDFDict, PDFArray, PDFString, decodePDFRawStream } from "pdf-lib";
 import { describe, expect, it } from "vitest";
-import { LISTS, SMART_FORMS } from "../src/canvas/forms";
+import { LISTS, SMART_FORMS, type SmartForm } from "../src/canvas/forms";
 import { formKey } from "../src/form/acrobat-script";
 import { allFields } from "../src/canvas/edit";
 import { writePdf } from "../src/canvas/write-pdf";
-import { applyChanges, canon, countryCode, diffForm, keepStale, mergeCountry, nameFor, readCountry, revertQuestion, withChanges, type CountryFile, type FormChanges } from "../src/countries/merge";
-import { publishedCountries } from "../src/countries/store";
+import { applyChanges, canon, countryCode, mergeVersion, diffForm, keepStale, mergeCountry, nameFor, readCountry, revertQuestion, withChanges, type CountryFile, type FormChanges } from "../src/countries/merge";
+import { baseChanges, baseEditedHere, baseText, publishedCountries, saveBase } from "../src/countries/store";
 import { buildFormPdf } from "../src/smartform/form-pdf";
 import { buildMenuPdf, mainMenu } from "../src/smartform/menu-pdf";
 import type { Field, Template } from "../src/pdf";
@@ -139,6 +139,64 @@ describe("the country in a form code", () => {
     expect(countryCode("Form T-01 · v12", "ID")).toBe("Form T-01 · v12-ID");
     expect(countryCode("Form T-01", "ID")).toBe("Form T-01");
     expect(countryCode(undefined, "ID")).toBeUndefined();
+  });
+});
+
+describe("Base changes (countries/BASE.json) under the countries: lc-form, then Base, then the country", () => {
+  const lc = (forms: SmartForm[]) => forms.find(f => f.file === "lc_form.py")!.form;
+  const label = (forms: SmartForm[], id: string) => allFields(lc(forms)).find(f => f.id === id)!.label;
+  const BASE: CountryFile = { country: "", forms: { "lc_form.py": { change: { applicant_name: { label: "Base wording" }, applicant_address_1: { label: "Base address" } }, hide: ["applicant_name_4"] } } };
+  const HK: CountryFile = { country: "HK", forms: { "lc_form.py": { change: { applicant_name: { label: "HK wording" } } } } };
+  it("Base changes show in Base, with the base QR version", () => {
+    const { forms, stale } = mergeVersion(SMART_FORMS, BASE);
+    expect(stale).toEqual([]);
+    expect(label(forms, "applicant_name")).toBe("Base wording");
+    expect(ids(lc(forms))).not.toContain("applicant_name_4");
+    expect(lc(forms).formCode).toBe("Form LC-01 · v1.0 · Nov 2026");
+    expect(label(SMART_FORMS, "applicant_name")).not.toBe("Base wording"); // lc-form's own forms are never edited
+  });
+  it("a Base change to a question the country left alone flows into the country; the country's change to the same question wins", () => {
+    const { forms } = mergeVersion(SMART_FORMS, BASE, HK);
+    expect(label(forms, "applicant_address_1")).toBe("Base address");      // flow-through
+    expect(label(forms, "applicant_name")).toBe("HK wording");              // conflict: the country wins
+    expect(ids(lc(forms))).not.toContain("applicant_name_4");               // Base's hiding reaches the country too
+    expect(lc(forms).formCode).toBe("Form LC-01 · v1.0-HK · Nov 2026");
+    const none = mergeVersion(SMART_FORMS, BASE, { country: "HK" });        // a country with no changes of its own: Base's, with the base version
+    expect(label(none.forms, "applicant_name")).toBe("Base wording");
+    expect(lc(none.forms).formCode).toBe("Form LC-01 · v1.0 · Nov 2026");
+  });
+  it("lists a Base change to a question lc-form no longer has as stale, naming BASE.json, and still merges", () => {
+    const { forms, stale } = mergeVersion(SMART_FORMS, { country: "", forms: { "lc_form.py": { hide: ["gone"] }, "x.py": { hide: ["a"] } } });
+    expect(stale).toEqual(['BASE.json: forms["x.py"]: there is no such form', 'BASE.json: forms["lc_form.py"]: "gone" is hidden, but the form has no such question']);
+    expect(forms).toHaveLength(SMART_FORMS.length);
+  });
+  it("the menu: Base's, unless the country gives its own title or forms", () => {
+    const b: CountryFile = { country: "", menu: { title: "Base title", forms: ["lc_form.py"] } };
+    expect(mergeVersion(SMART_FORMS, b, { country: "HK" }).menu).toEqual({ title: "Base title", files: ["lc_form.py"] });
+    expect(mergeVersion(SMART_FORMS, b, { country: "HK", menu: { title: "HK title" } }).menu).toEqual({ title: "HK title", files: ["lc_form.py"] });
+  });
+  it("ships empty: today's Base is lc-form's forms exactly", () => {
+    expect(baseChanges()).toEqual({ country: "" });
+    expect(publishedCountries().BASE).toBeUndefined(); // BASE.json is not a country
+    const { forms, menu } = mergeVersion(SMART_FORMS, baseChanges());
+    expect(forms.map(f => canon(f))).toEqual(SMART_FORMS.map(f => canon(f)));
+    expect(menu).toEqual({ title: undefined, files: undefined });
+  });
+  it("is read without a country or a name, and the file to commit has neither", () => {
+    expect(readCountry({ forms: { "lc_form.py": { hide: ["a"] } } }, true)).toEqual({ country: "", forms: { "lc_form.py": { hide: ["a"] } } });
+    expect(() => readCountry({ country: "HK" }, true)).toThrow(/"country" is not a setting/);
+    expect(() => readCountry({ forms: null }, true)).toThrow(/"forms" must be an object/);
+    expect(JSON.parse(baseText(BASE))).toEqual({ forms: BASE.forms });
+  });
+  it("the browser's copy is kept and read back, and wins over the repo's file", () => {
+    const mem = new Map<string, string>();
+    globalThis.localStorage = { getItem: k => mem.get(k) ?? null, setItem: (k, v) => void mem.set(k, v), removeItem: k => void mem.delete(k) } as Storage;
+    expect(baseEditedHere()).toBe(false);
+    saveBase(BASE);
+    expect(baseEditedHere()).toBe(true);
+    expect(baseChanges()).toEqual(BASE);
+    mem.clear();
+    expect(baseChanges()).toEqual({ country: "" });
   });
 });
 

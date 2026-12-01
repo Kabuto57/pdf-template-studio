@@ -54,11 +54,11 @@ describe.skipIf(!browser)("the Studio's country versions in Chromium", () => {
 
     // the form code (and so the QR code's version) follows the changes: v1.0-HK once the country changes the form, v1.0 again at Back to base
     const formCode = async () => { await page.evaluate("document.activeElement?.blur()"); await page.keyboard.press("Escape"); return page.inputValue('label:has-text("Form code") input'); };
-    expect(await formCode()).toContain("v1.0-HK");
-    expect(await page.locator("#notice").isHidden()).toBe(true); // the new version is not reported as an edit that could not be recorded
-    await pick("applicant_name");
+    // the version says HK, and it is not reported as an edit that could not be recorded
+    expect({ code: await formCode(), noticeHidden: await page.locator("#notice").isHidden() }).toEqual({ code: expect.stringContaining("v1.0-HK"), noticeHidden: true });
 
     // Back to base: the marker and the wording go
+    await pick("applicant_name");
     await page.click("button:text('Back to base')");
     expect(await mark("applicant_name").count()).toBe(0);
     expect(await formCode()).toMatch(/v1\.0 /);
@@ -120,4 +120,54 @@ describe.skipIf(!browser)("the Studio's country versions in Chromium", () => {
     expect(await page.textContent("#cvPanel")).toContain('"no_such_question" is hidden, but the form has no such question');
     expect(errors).toEqual([]);
   }, 60000);
+
+  it("Base edits are saved and reach every country; a country's change to the same question wins; Back to lc-form undoes a Base change", async () => {
+    const page = await (await browser.newContext({ viewport: { width: 1400, height: 1000 }, acceptDownloads: true })).newPage();
+    const errors: string[] = [];
+    page.on("pageerror", (e: Error) => errors.push(String(e)));
+    const answers = ["HK", "Hong Kong"];
+    page.on("dialog", (d: any) => d.accept(d.type() === "prompt" ? answers.shift() : undefined));
+    await page.goto(url);
+    await page.waitForSelector(".cv-q");
+    const pick = async (id: string) => { await page.locator(`.cv-q[data-id="${id}"]`).click(); };
+    const mark = (id: string) => page.locator(`.cv-q[data-id="${id}"] .cv-mark`);
+    const wording = async () => { await pick("applicant_name"); return page.inputValue("#cvLabel"); };
+    expect(await wording()).toBe("Applicant name");
+
+    // Base: relabel -> marker, saved in Base's file
+    await page.fill("#cvLabel", "Applicant (Base wording)");
+    expect(await mark("applicant_name").textContent()).toBe("Base");
+    expect(await page.inputValue("#countrySel")).toBe("");
+    expect(await page.locator("#countrySel option").first().textContent()).toBe("Base (edited here)");
+    const [baseDl] = await Promise.all([page.waitForEvent("download"), page.click("#countryBtn")]);
+    expect(baseDl.suggestedFilename()).toBe("BASE.json");
+    expect(JSON.parse(readFileSync(await baseDl.path(), "utf8"))).toEqual({ forms: { "lc_form.py": { change: { applicant_name: { label: "Applicant (Base wording)" } } } } });
+
+    // a new country gets Base's wording (and no marker: the country itself changed nothing)
+    await page.selectOption("#countrySel", "+");
+    expect(await wording()).toBe("Applicant (Base wording)");
+    expect(await mark("applicant_name").count()).toBe(0);
+
+    // the country's own change to the same question wins, and is marked
+    await page.fill("#cvLabel", "Applicant (HK wording)");
+    expect(await mark("applicant_name").textContent()).toBe("HK");
+
+    // Base is not touched by it; Back to lc-form undoes the Base change, and the country keeps its own
+    await page.selectOption("#countrySel", "");
+    expect(await wording()).toBe("Applicant (Base wording)");
+    await page.click("button:text('Back to lc-form')");
+    expect(await mark("applicant_name").count()).toBe(0);
+    expect(await wording()).toBe("Applicant name");
+    await page.selectOption("#countrySel", "HK");
+    expect(await wording()).toBe("Applicant (HK wording)");
+
+    // Base kept across a reload
+    await page.selectOption("#countrySel", "");
+    await pick("applicant_name");
+    await page.fill("#cvLabel", "Applicant (Base again)");
+    await page.reload();
+    await page.waitForSelector(".cv-q");
+    expect(await wording()).toBe("Applicant (Base again)");
+    expect(errors).toEqual([]);
+  }, 120000);
 });

@@ -12,9 +12,8 @@ import { panes } from "./panes";
 import { mountCanvas, render as renderCanvas, resetCanvas } from "./canvas/canvas";
 import { SMART_FORMS, groupSmartForms, smartFormLabel } from "./canvas/forms";
 import { formFile, formFileName } from "./canvas/form-file";
-import { allCountries, saveCountry, editedHere, problems } from "./countries/store";
-import { canon, changedIds, diffForm, forCountry, keepStale, mergeCountry, nameFor, revertQuestion, withChanges, type CountryFile } from "./countries/merge";
-import type { MenuOptions } from "./smartform/menu-pdf";
+import { allCountries, saveCountry, editedHere, problems, baseChanges, baseEditedHere, baseText, saveBase } from "./countries/store";
+import { canon, changedIds, diffForm, forCountry, keepStale, mergeCountry, mergeVersion, nameFor, revertQuestion, withChanges, type CountryFile } from "./countries/merge";
 import { writePdf } from "./canvas/write-pdf";
 import type { Line, Xfa } from "./text";
 import { addQr, codeSvg, generateQr, usable, type Qr } from "./studio-qr";
@@ -36,17 +35,24 @@ const $ = <T extends HTMLElement>(s: string) => document.querySelector(s) as T;
 
 const smartForm = (file: string) => SMART_FORMS.find(f => f.file === file)!;
 const SHOWCASE = smartForm("lc_form.py");
-// ---- Country versions (src/countries/): "" is Base. With a country selected, the smart forms are the base forms plus that country's
-// changes, and every edit on the canvas is recorded in the country's file (browser storage) instead of being kept as a new base.
+// ---- Base and country versions (src/countries/): the smart forms are lc-form's forms, plus the Base file's changes (countries/BASE.json), plus,
+// with a country selected ("" is Base), that country's. Every edit on the canvas is recorded in the selected file (browser storage).
 let country = "";
 try { country = localStorage.getItem("studio-country") ?? ""; } catch { /* not remembered */ }
 if (!allCountries()[country]) country = "";
 const countryFile = () => allCountries()[country];
-let merged: ReturnType<typeof mergeCountry> | undefined; // the merge for the selected country, until the file changes
-const versions = () => (country ? (merged ??= mergeCountry(SMART_FORMS, countryFile())) : { forms: SMART_FORMS, stale: [] as string[], menu: {} as MenuOptions });
+/** The file edits are recorded in: the country's, or Base's. */
+const currentFile = (): CountryFile => (country ? countryFile() : baseChanges());
+let merged: ReturnType<typeof mergeVersion> | undefined, baseMerged: ReturnType<typeof mergeCountry> | undefined; // until a file changes
+/** lc-form's forms with the Base file's changes: what a country starts from. */
+const baseVersions = () => (baseMerged ??= mergeCountry(SMART_FORMS, baseChanges(), "BASE.json"));
+/** The smart forms as the selected version has them (Base: lc-form + Base file; a country: + its own changes). */
+const versions = () => (merged ??= country ? mergeVersion(SMART_FORMS, baseChanges(), countryFile()) : baseVersions());
 /** A smart form as the studio holds it: the form, plus its file names for the export. */
 const opened = (f: typeof SHOWCASE): Template => ({ ...clone(f.form), file: f.file, pdfName: f.pdfName ?? undefined });
 const inCountry = (file: string) => versions().forms.find(f => f.file === file)!;
+/** The form the recorded changes are on top of: lc-form's own form in Base, Base's in a country. */
+const below = (file: string): Template => opened(country ? baseVersions().forms.find(f => f.file === file)! : smartForm(file));
 const first = inCountry(SHOWCASE.file);
 let t: Template = opened(first);
 let values: Values = clone(first.defaults);
@@ -514,20 +520,20 @@ const canvas = $("#canvas");
 mountCanvas(canvas, {
   form: () => t, values: () => values, setValues: v => { values = v; }, changed: () => { qr = undefined; save(); record(); }, // the canvas redraws itself
   country: () => {
-    const file = t.file, ch = country && file ? countryFile().forms?.[file] : undefined;
-    if (!country || !file || !SMART_FORMS.some(f => f.file === file)) return undefined;
-    const was = opened(smartForm(file)).sections.flatMap(s => s.fields);
-    return { code: country, changed: changedIds(ch), hidden: (ch?.hide ?? []).flatMap(id => was.filter(q => q.id === id).map(q => ({ id, label: q.label }))), stale: versions().stale };
+    const file = t.file;
+    if (!file || !SMART_FORMS.some(f => f.file === file)) return undefined;
+    const ch = currentFile().forms?.[file], was = below(file).sections.flatMap(s => s.fields);
+    return { code: country || "Base", base: !country, changed: changedIds(ch), hidden: (ch?.hide ?? []).flatMap(id => was.filter(q => q.id === id).map(q => ({ id, label: q.label }))), stale: versions().stale };
   },
   backToBase: id => {
-    const file = t.file!, c = countryFile();
+    const file = t.file!, c = currentFile();
     store(withChanges(c, file, revertQuestion(c.forms?.[file] ?? {}, id)));
     replace(opened(inCountry(file)));
   },
 });
 
-/** Remembers the selected country's file (this browser) and drops what was merged from the old one. */
-function store(c: CountryFile) { saveCountry(c); merged = undefined; }
+/** Remembers the selected file (this browser) and drops what was merged from the old one. */
+function store(c: CountryFile) { if (country) saveCountry(c); else saveBase(c); merged = baseMerged = undefined; paintCountries(); }
 /** The form on screen becomes `next`, changed in place (the canvas holds this object). */
 function replace(next: Template) {
   const form = t as unknown as Record<string, unknown>;
@@ -536,18 +542,21 @@ function replace(next: Template) {
   qr = undefined;
   save();
 }
-/** With a country selected: what the canvas just changed becomes that country's changes. What a country file cannot hold is undone, with a message. */
+/** What the canvas just changed becomes the selected file's changes (the country's, or Base's). What a file cannot hold is undone, with a message. */
 function record() {
   const file = t.file;
-  if (!country || !file || !SMART_FORMS.some(f => f.file === file)) return;
-  const base = opened(smartForm(file)), c = countryFile();
+  if (!file || !SMART_FORMS.some(f => f.file === file)) return;
+  const base = below(file), c = currentFile();
   const ch = keepStale(c.forms?.[file] ?? {}, base, diffForm(base, t));
   store(withChanges(c, file, ch));
   const expected = forCountry(base, ch, country, file).form;
   t.formCode = expected.formCode; // the version follows the changes (a form with none keeps the base's); not something to undo
   if (canon(expected) === canon(t)) return;
   replace(expected);
-  infoBox(`That change cannot be recorded for ${country}: a country version can hide a question, change its wording, mandatory, most characters and options, and add questions. Make other changes in Base.`);
+  const kinds = "hide a question, change its wording, mandatory, most characters and options, and add questions";
+  infoBox(country
+    ? `That change cannot be recorded for ${country}: a country version can ${kinds}. Make other changes in Base.`
+    : `That change cannot be saved in Base: Base can ${kinds}. Make other changes in lc-form's form files.`);
 }
 
 // ---- Shell ----
@@ -587,12 +596,12 @@ $("#fileSave").onclick = () => download(fileText(), fileName(), "text/x-python")
 // The country picker: Base, or a country version of the smart forms (countries/<CC>.json and this browser's copy of it).
 const countrySel = $<HTMLSelectElement>("#countrySel");
 function paintCountries() {
-  countrySel.replaceChildren(h("option", { value: "" }, "Base"),
+  countrySel.replaceChildren(h("option", { value: "" }, `Base${baseEditedHere() ? " (edited here)" : ""}`),
     ...Object.values(allCountries()).sort((a, b) => (a.country < b.country ? -1 : 1)).map(c =>
       h("option", { value: c.country }, `${c.country}${c.name ? ` - ${c.name}` : ""}${editedHere(c.country) ? " (edited here)" : ""}`)),
     h("option", { value: "+" }, "Add a country…"));
   countrySel.value = country;
-  $("#countryBtn").hidden = !country;
+  $("#countryBtn").textContent = country ? "Download country file" : "Download Base file";
 }
 countrySel.onchange = () => {
   let v = countrySel.value;
@@ -604,7 +613,6 @@ countrySel.onchange = () => {
     v = cc;
   }
   if (v === country) return paintCountries();
-  if (!country && t.file && JSON.stringify(t) !== pristine && !confirmReplace()) return paintCountries(); // edits in Base are not kept anywhere else
   country = v;
   merged = undefined;
   try { localStorage.setItem("studio-country", v); } catch { /* not remembered */ }
@@ -618,9 +626,9 @@ countrySel.onchange = () => {
     pristine = JSON.stringify(t);
   }
   paintCountries();
-  if (country && versions().stale.length) infoBox(`${versions().stale.length} change${versions().stale.length === 1 ? "" : "s"} in ${country}'s file no longer fit the forms: see Review.`);
+  if (versions().stale.length) infoBox(`${versions().stale.length} change${versions().stale.length === 1 ? "" : "s"} in the ${country ? `${country} and Base files` : "Base file"} no longer fit the forms: see Review.`);
 };
-$("#countryBtn").onclick = () => download(`${JSON.stringify(countryFile(), null, 2)}\n`, `${country}.json`, "application/json");
+$("#countryBtn").onclick = () => download(country ? `${JSON.stringify(countryFile(), null, 2)}\n` : baseText(baseChanges()), `${country || "BASE"}.json`, "application/json");
 paintCountries();
 
 $("#blankBtn").onclick = async () => download((await pdfOf(t)) as BlobPart, nameFor(country && t.file ? (t.pdfName ?? `${slug(t.title)}.pdf`) : `${slug(t.title)}.pdf`, country), "application/pdf");
@@ -669,7 +677,7 @@ $("#templateSel").onchange = async e => {
   const v = (e.target as HTMLSelectElement).value;
   (e.target as HTMLSelectElement).value = "";
   if (v === "open") return $("#templateIn").click();
-  if (v && JSON.stringify(t) !== pristine && !(country && t.file) && !confirmReplace()) return; // only ask when there are edits to lose (a country version keeps its edits in its file)
+  if (v && JSON.stringify(t) !== pristine && !SMART_FORMS.some(f => f.file === t.file) && !confirmReplace()) return; // only ask when there are edits to lose (a smart form keeps its edits in the Base or country file)
   values = {};
   if (v === "guarantee") t = clone(GUARANTEE);
   if (v === "blank") t = { title: "Untitled form", note: "", issuer: "Demo Bank · Trade Services", sections: [{ title: "Details", fields: [{ id: "name", label: "Name", kind: "text", half: true, max: 35, required: true }] }] };

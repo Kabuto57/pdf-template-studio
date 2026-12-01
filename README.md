@@ -371,17 +371,17 @@ Python with pikepdf (e.g. on GitHub's CI); `tests/menu-pdf.test.ts` runs everywh
 
 #### Countries
 
-One set of forms (**Base**, lc-form's forms) and, on top of it, one small file per country that lists **only what that country does differently**.
-Change the base and every country follows, except where that country changed the same thing; change something for one country and only that
-country gets it. Nothing is copied: the country's forms are worked out from the base plus its file each time.
+Three layers, worked out each time (nothing is copied): **lc-form's forms**, then **Base** (`countries/BASE.json`: the changes made to lc-form's forms in the
+Studio), then one small file per **country** that lists **only what that country does differently**. Change Base and every country follows, except where that
+country changed the same question (the country's change wins); change something for one country and only that country gets it.
 
 **To use it** (top bar, **Country version** box, left of **Open a form…**):
 
-1. Pick a country, or **Add a country…** (two-letter code like `HK`, and a name). **Base** is how it always was.
-2. With a country picked, edit the form on the canvas as usual. Your edits are recorded as that country's changes; the base is not touched.
-   A question the country changed or added shows a small orange tag with the country code; select it and click **Back to base** to undo that
-   one question. A question you delete is *hidden* for that country: the form's settings (click an empty spot) list it with **Show again**.
-3. **Download country file** saves `HK.json`. Put it in the repo's `countries/` folder on GitHub and commit it: that is how the other people
+1. Pick **Base**, or a country, or **Add a country…** (two-letter code like `HK`, and a name).
+2. Edit the form on the canvas as usual. With **Base** picked, your edits are saved as Base changes (on top of lc-form's forms, for every country); with a
+   country picked, they are recorded as that country's changes and Base is not touched. A question changed or added in the picked file shows a small orange
+   tag (the country code, or "Base"); select it and click **Back to base** (in Base: **Back to lc-form**) to undo that one question. A question you delete is *hidden* for that country: the form's settings (click an empty spot) list it with **Show again**.
+3. **Download country file** saves `HK.json` (with Base picked: **Download Base file**, `BASE.json`). Put it in the repo's `countries/` folder on GitHub and commit it: that is how the other people
    (and the next deploy) get it. Until you do, the country exists only in this browser (the box says "edited here").
 4. Export, for Base or any country: **Download blank PDF** is the form on screen as its own PDF; **Main-menu PDF** is the whole smart form, with
    only that country's forms. A country's files are named with its code: `LC-Application-HK.pdf`, `Trade-Application-Forms-HK.pdf`. Base keeps its names.
@@ -426,7 +426,12 @@ Things to know:
   undone with a message: make those in Base. A question added as the first one of a section is recorded as "after" the previous section's last question.
 - **The browser's copy overrides the repo's file** for the same country, until you download it, commit it, and clear the browser's copy (delete the
   `studio-countries` entry of this site's storage). The box marks such a country "(edited here)".
-- **Base is lc-form's forms.** Edits made while Base is picked stay on the form on screen, as before; the Main-menu PDF and every country use the forms as copied from lc-form.
+- **Base file and lc-form.** `countries/BASE.json` (shipped as `{}`: no changes) holds the same kinds of change as a country file, without `country` or `name`.
+  It sits on top of lc-form's forms (copied in by `scripts/smartforms.py`), so a re-copy from lc-form brings its new forms and Base's changes still apply. A Base change
+  to a question lc-form no longer has is listed as stale (Review tab, named `BASE.json`). Base edits that the Studio cannot hold (moving a question, a new condition...)
+  are undone with a message: make them in lc-form's form files. Like a country file, the browser's copy of Base overrides the repo's until downloaded, committed and cleared.
+- **The version of a Base-changed form stays the base's (`1.0`)**, since only country changes add a country to the version. When Base changes a form materially, bump
+  its version in lc-form's form file (`formCode`), so the workbench can tell the forms apart.
 - **The Trade Ops workbench** finds a form by the QR's form and version. A country version (`LC-01` + `1.0-HK`) that is not registered is read with the base form
   (`LC-01@1.0`) and says so ("read with the base form (country HK version not registered)"); questions the country added are not known to it until the country's
   form is registered (`forms/LC-01@1.0-HK.json`). **The Fill page does not know country versions yet.**

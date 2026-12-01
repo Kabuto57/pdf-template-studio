@@ -35,7 +35,7 @@ export interface CanvasHost {
   /** The form changed (save it). */
   changed(): void;
   /** With a country version selected (not Base): its code, the questions it changed or added in this form, those it hid, and its changes that no longer fit the base. */
-  country?(): { code: string; changed: Set<string>; hidden: { id: string; label: string }[]; stale: string[] } | undefined;
+  country?(): { code: string; base: boolean; changed: Set<string>; hidden: { id: string; label: string }[]; stale: string[] } | undefined;
   /** Drops the country's changes to one question (its wording, its hiding, its adding); the form is changed in place. */
   backToBase?(id: string): void;
 }
@@ -296,7 +296,7 @@ function drawPages() {
       const f = locate(t(), q.id)?.field;
       const box = hit("cv-q", q.x - 2, q.y - 1, q.w + 4, q.h + 2, { "data-id": q.id, title: `${num(q.id)} ${f?.label ?? ""}` });
       if (f && rulesOf(f).length) box.classList.add("cond");
-      if (cv?.changed.has(q.id)) box.append(h("span", { className: "cv-mark", title: `Different from Base in ${cv.code}` }, cv.code));
+      if (cv?.changed.has(q.id)) box.append(h("span", { className: "cv-mark", title: cv.base ? "Changed in the Studio: differs from lc-form's form" : `Different from Base in ${cv.code}` }, cv.code));
       box.onpointerdown = e => {
         if (picking) { e.stopPropagation(); return pickTrigger(q.id); }
         startDrag(e, box, { kind: "field", id: q.id }, f?.label ?? q.id, () => select({ si: q.si, id: q.id }));
@@ -704,8 +704,10 @@ const group = (title: string, ...kids: (Node | string)[]) => h("section", { clas
 function formPanel(): Node[] {
   const f = t(), cv = host.country?.();
   return [
-    ...(cv ? [group(`Country version ${cv.code}`,
-      h("p", { className: "cv-lead" }, `Edits are recorded as ${cv.code}'s changes; Base stays as it is. A country can hide a question, change its wording, mandatory, most characters and options, and add questions.`),
+    ...(cv ? [group(cv.base ? "Base" : `Country version ${cv.code}`,
+      h("p", { className: "cv-lead" }, cv.base
+        ? "Edits are saved as Base changes on top of lc-form's forms, and every country gets them (unless it changed the same question). Base can hide a question, change its wording, mandatory, most characters and options, and add questions."
+        : `Edits are recorded as ${cv.code}'s changes; Base stays as it is. A country can hide a question, change its wording, mandatory, most characters and options, and add questions.`),
       ...cv.hidden.map(q => h("div", { className: "cv-inline" }, h("small", {}, `Hidden: ${q.label}`), backButton(q.id, "Show again"))))] : []),
     h("p", { className: "cv-lead" }, "Nothing selected: these are the form's own settings. Click a question or a section heading on the page to change it."),
     group("Form",
@@ -791,7 +793,7 @@ function questionPanel(f: Field): Node[] {
   const opts = hasOptions(f.kind) ? textBox("Options, one per line", (f.options ?? []).join("\n"), v => { f.options = v.split("\n").map(o => o.trim()).filter(Boolean); }, { long: true }) : "";
   return [
     h("p", { className: "cv-crumb" }, h("button", { type: "button", className: "cv-link", onclick: () => select({ si: at.si }) }, `Section ${at.si + 1}: ${t().sections[at.si].title}`), ` / question ${num(f.id)}`),
-    ...(cv ? [group(`Country version ${cv.code}`, h("p", { className: "cv-lead" }, `Edits to this question are recorded as ${cv.code}'s changes and marked on the page.`), backButton(f.id))] : []),
+    ...(cv ? [group(cv.base ? "Base" : `Country version ${cv.code}`, h("p", { className: "cv-lead" }, `Edits to this question are saved as ${cv.base ? "Base" : cv.code}'s changes and marked on the page.`), backButton(f.id))] : []),
     group("Question",
       textBox("Wording", f.label, v => {
         f.label = v;
@@ -957,7 +959,7 @@ function backToBase(id: string) {
   else if (sel?.id && !locate(t(), sel.id)) sel = { si: sel.si };
   render();
 }
-const backButton = (id: string, label = "Back to base") => h("button", { type: "button", className: "cv-small", onclick: () => backToBase(id) }, label);
+const backButton = (id: string, label = host.country?.()?.base ? "Back to lc-form" : "Back to base") => h("button", { type: "button", className: "cv-small", onclick: () => backToBase(id) }, label);
 
 function deleteSelection() {
   if (!sel) return;
