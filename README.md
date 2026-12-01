@@ -12,6 +12,10 @@ Design a trade form, fill it in, and download it as a PDF. Everything runs in yo
 
 Other folders: `src/` the code, `countries/` per-country form settings, `forms/` form descriptions for the workbench, `public/` static files (the LC form's JSON schema), `tests/` the checks, `scripts/` the two update scripts below.
 
+## Work laptop (copy-paste only)
+
+If your laptop cannot download files or use git but can open github.com (and has Node.js and Python), follow [laptop/README.md](laptop/README.md): you copy a few text files from GitHub, run `py unpack.py --run`, and the Studio then runs on your laptop at http://localhost:8080/studio.html with no internet. Maintainers: `npm run laptop` regenerates `laptop/studio-part-*.txt`.
+
 ## Run it on your laptop
 
 You need Node.js (with npm). Python is only needed for the update scripts.
