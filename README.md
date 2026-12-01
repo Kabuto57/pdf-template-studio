@@ -28,6 +28,8 @@ Open the address it prints (usually http://localhost:5173/studio.html).
     npm ci && npm run build
     python -m http.server 8080 -d dist
 
+(Windows: `py -m http.server 8080 -d dist` or `python -m http.server 8080 -d dist`. Mac: `python3 -m http.server 8080 -d dist`.)
+
 Open http://localhost:8080/studio.html. The start page http://localhost:8080/ links to all three pages.
 
 ## Update the forms from lc-form
@@ -36,6 +38,8 @@ The forms come from the [lc-form](https://github.com/Kabuto57/lc-form) project. 
 
     python3 scripts/smartforms.py ~/Documents/lc-form
     ~/Documents/lc-form/.venv/bin/python scripts/fill-engine.py ~/Documents/lc-form
+
+On Windows use `py` instead of `python3`, and `lc-form\.venv\Scripts\python.exe` instead of `.venv/bin/python`.
 
 The first refreshes the Studio's form list and layout; the second refreshes the Fill page's rules and scripts. Then run the tests.
 
@@ -47,5 +51,5 @@ Some checks are skipped on a machine without lc-form or Playwright; a skip is no
 
 ## Notes
 
-- `public/lc-application.schema.json` and `src/form/lc-validate.generated.js` are fixed files now. The tool that regenerated them was removed; if you change the LC form in `src/lc.ts`, the schema test will fail until you update them by hand.
+- `public/lc-application.schema.json` and `src/form/lc-validate.generated.js` are fixed files now. The tool that regenerated them was removed; if you change the LC form in `src/lc.ts`, the schema test will fail until you update them by hand. Only the schema has a test; the validator has no staleness test, so update `lc-validate.generated.js` by hand too after changing `src/lc.ts`.
 - The site is also deployed to GitHub Pages by `.github/workflows/pages.yml` on every push to `main`.

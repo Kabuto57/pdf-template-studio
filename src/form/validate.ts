@@ -1,7 +1,7 @@
 // CHECKING AN APPLICATION
 // Two parts, both run on the answers as JSON (what the Fill online page holds, or what extractPdf read from a PDF):
 //   1. The JSON Schema (schema.ts), checked by Ajv, the most widely used JSON Schema validator. The LC's checker is
-//      generated ahead of time (lc-validate.generated.js, by scripts/lc-pdfs.test.ts), because the site's security
+//      generated ahead of time (lc-validate.generated.js, now a fixed file: update it by hand when src/lc.ts changes), because the site's security
 //      policy doesn't let a page compile code while it runs.
 //   2. Checks that compare answers with each other, which JSON Schema can't express: dates in order, amount above
 //      zero, insurance against price basis.
