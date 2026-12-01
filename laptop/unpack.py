@@ -36,6 +36,7 @@ MARKER = ".pts-studio"  # written by unpack.py; --update refuses a folder withou
 REPARSE = 0x400  # Windows FILE_ATTRIBUTE_REPARSE_POINT: junctions and other links that os.walk may follow
 RESERVED = re.compile(r"^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$", re.I)  # Windows device names, with or without an extension
 MANAGED_DIRS = ("src", "public", "countries", "forms", "fill", "trade-ops", "pdfbuild")
+GENERATED = ("public/standard_fonts",)  # copied there by `npm run build`; --update leaves it alone
 MANAGED_ROOT = re.compile(r"^(package\.json|package-lock\.json|vite\.config\.ts|tsconfig\.json|[^/]+\.html)$")
 UTF16_BOMS = (bytes([255, 254]), bytes([254, 255]))  # Notepad's "Unicode" save
 
@@ -230,7 +231,9 @@ def find_stale(root, keep):
         empty = True
         for n in sorted(os.listdir(path)):
             f, r = os.path.join(path, n), rel + "/" + n
-            if is_link(f):
+            if r in GENERATED:
+                empty = False
+            elif is_link(f):
                 skipped.append(r)
                 empty = False
             elif os.path.isdir(f):

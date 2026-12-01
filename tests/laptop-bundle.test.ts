@@ -290,7 +290,7 @@ describe("laptop bundle", () => {
     const d = studio([hello("src/keep.ts"), hello("studio.html", "x")]);
     const out = join(d, "out");
     for (const [p, t] of [["src/stale.ts", "old"], ["src/deep/er/stale.ts", "old"], ["public/old.json", "old"], ["old.html", "old"], ["vite.config.ts", "old"],
-      ["node_modules/pkg/index.js", "mine"], ["dist/index.html", "mine"], ["notes.txt", "mine"], ["mydir/file.txt", "mine"]]) {
+      ["public/standard_fonts/Font.pfb", "built"], ["node_modules/pkg/index.js", "mine"], ["dist/index.html", "mine"], ["notes.txt", "mine"], ["mydir/file.txt", "mine"]]) {
       mkdirSync(join(out, p.split("/").slice(0, -1).join("/") || "."), { recursive: true });
       writeFileSync(join(out, p), t);
     }
@@ -306,8 +306,8 @@ describe("laptop bundle", () => {
     expect(r.stdout).not.toMatch(/Removed .*(src\/keep\.ts|package\.json|studio\.html)/); // what the new version has is not "removed"
     for (const l of ["src/linkdir", "fill", "tsconfig.json"]) expect(r.stdout).toContain("Left alone (a link or shortcut, not followed): " + l);
     const left = (rel: string) => existsSync(join(out, rel));
-    for (const gone of ["src/stale.ts", "src/deep", "public", "old.html", "vite.config.ts"]) expect(left(gone), gone).toBe(false);
-    for (const kept of ["src/keep.ts", "package.json", "studio.html", "node_modules/pkg/index.js", "dist/index.html", "notes.txt", "mydir/file.txt", ".pts-studio"]) expect(left(kept), kept).toBe(true);
+    for (const gone of ["src/stale.ts", "src/deep", "public/old.json", "old.html", "vite.config.ts"]) expect(left(gone), gone).toBe(false);
+    for (const kept of ["src/keep.ts", "package.json", "studio.html", "node_modules/pkg/index.js", "dist/index.html", "notes.txt", "mydir/file.txt", ".pts-studio", "public/standard_fonts/Font.pfb"]) expect(left(kept), kept).toBe(true);
     for (const l of ["src/linkdir", "fill", "tsconfig.json"]) expect(lstatSync(join(out, l)).isSymbolicLink(), l).toBe(true);
     expect(readdirSync(outside).sort()).toEqual(["x.txt", "y.txt"]);
     expect(readFileSync(outsideFile, "utf8")).toBe("outside file");
