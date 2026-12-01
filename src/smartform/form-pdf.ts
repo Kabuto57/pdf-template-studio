@@ -41,8 +41,10 @@ export interface FormParts {
 export interface AddOptions {
   /** A page for the form: a page of the page tree, or (in the main-menu PDF) a hidden template. "template": always a hidden one (the extra QR code page). */
   makePage: (kind: "page" | "template") => { dict: PDFDict; ref: PDFRef };
-  /** Every script passes through here (the main-menu PDF renames the fields and functions in it). */
-  js?: (code: string) => string;
+  /** Every script passes through here (the main-menu PDF renames the fields and functions in it); given the number of pages of the form. */
+  js?: (pages: number) => (code: string) => string;
+  /** "< Previous page" / "Next page >" run a script (this.pageNum += 1) instead of going to the page: a spawned page loses its GoTo links. */
+  scriptLinks?: boolean;
 }
 
 /** The date list's choices: every date from the 1st of this month a year ago to the end of this month two years ahead ("15 Mar 2026"). */
@@ -177,8 +179,9 @@ export function sealPage(doc: PDFDocument, page: FormPage, f: { helvetica: PDFRe
 
 /** Step 3 for one form: the pages, fields, links and appearances, added to `doc`. The caller adds the scripts to the catalog (see buildFormPdf). */
 export function addForm(doc: PDFDocument, form: Template, answers: Values, opt: AddOptions): FormParts {
-  const ctx = doc.context, js = opt.js ?? ((s: string) => s);
+  const ctx = doc.context;
   const laid = layout(form, answers);
+  const js = opt.js ? opt.js(laid.pages.length) : (s: string) => s;
   const { fields, docScript } = addScripts(form, answers, laid, js);
   const fonts = pageFonts(doc);
   const zapf = ctx.register(ctx.obj({ Type: "Font", Subtype: "Type1", BaseFont: "ZapfDingbats" }));
@@ -192,9 +195,11 @@ export function addForm(doc: PDFDocument, form: Template, answers: Values, opt: 
   const all = [...pages, template];
 
   // 3. Page links ("< Previous page" / "Next page >")
-  for (const l of laid.links)
-    pages[l.page].annots.push(ctx.register(ctx.obj({ Type: "Annot", Subtype: "Link", Rect: l.rect, Border: [0, 0, 0],
-      A: { S: "GoTo", D: [pages[l.target].ref, "XYZ", null, null, null] } })));
+  for (const l of laid.links) {
+    const gap = l.target - l.page;
+    const action = opt.scriptLinks ? javascript(doc, `this.pageNum ${gap > 0 ? "+" : "-"}= ${Math.abs(gap)};`) : ctx.obj({ S: "GoTo", D: [pages[l.target].ref, "XYZ", null, null, null] });
+    pages[l.page].annots.push(ctx.register(ctx.obj({ Type: "Annot", Subtype: "Link", Rect: l.rect, Border: [0, 0, 0], A: action })));
+  }
 
   // 4. The fields, in the order they were made
   const looks = new Map<string, PDFRef>(); // drawings already made: boxes that look the same (the QR code's thousands of rows) share one

@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { SMART_FORMS } from "../src/canvas/forms";
 import { buildFormPdf } from "../src/smartform/form-pdf";
+import { buildMenuPdf, mainMenu } from "../src/smartform/menu-pdf";
 import { LC_FORM, PY } from "./lc-form";
 
 type Dump = Record<string, any>;
@@ -18,9 +19,9 @@ type Dump = Record<string, any>;
 /** Both sides are compared as plain data. Numbers to 0.15 pt (the layout's floating-point noise); the dependency index of the document
  *  script has its keys sorted (Python orders them by its hash seed; a script reads them by key). */
 export function normalize(d: Dump): Dump {
-  const sorted = (text: string | null) => text?.replace(/var lcDeps = (\{.*\}|null);/, (_, json: string) => {
+  const sorted = (text: string | null) => text?.replace(/var (lcDeps\w*) = (\{.*\}|null);/, (_, name: string, json: string) => {
     const o = JSON.parse(json) as Record<string, string[]> | null;
-    return `var lcDeps = ${JSON.stringify(o && Object.fromEntries(Object.keys(o).sort().map(k => [k, o[k]])))};`;
+    return `var ${name} = ${JSON.stringify(o && Object.fromEntries(Object.keys(o).sort().map(k => [k, o[k]])))};`;
   });
   const out = JSON.parse(JSON.stringify(d)) as Dump;
   out.scripts = Object.fromEntries(Object.entries(out.scripts as Record<string, string>).map(([k, v]) => [k, sorted(v)]));
@@ -57,10 +58,15 @@ describe.skipIf(!PY)("the Studio's smart-form PDFs match lc-form's own", () => {
       theirs.push(join(dir, "py", name));
     }
     const run = (files: string[]) => JSON.parse(execFileSync(PY!, ["-I", here("pdf-dump.py"), ...files], { encoding: "utf8", maxBuffer: 1 << 30 })) as Dump;
+    const menu = join(dir, "main-menu.pdf");
+    writeFileSync(menu, await buildMenuPdf(mainMenu(SMART_FORMS)));
+    mine.push(menu);
+    theirs.push(join(dir, "py", "main-menu.pdf"));
     studio = run(mine);
     python = run(theirs);
-    studio = Object.fromEntries(mine.map((p, i) => [SMART_FORMS[i].file, normalize(studio[p])]));
-    python = Object.fromEntries(theirs.map((p, i) => [SMART_FORMS[i].file, normalize(python[p])]));
+    const names = [...SMART_FORMS.map(f => f.file), "main-menu"];
+    studio = Object.fromEntries(mine.map((p, i) => [names[i], normalize(studio[p])]));
+    python = Object.fromEntries(theirs.map((p, i) => [names[i], normalize(python[p])]));
   }, 300000);
 
   for (const f of SMART_FORMS)
@@ -82,6 +88,31 @@ describe.skipIf(!PY)("the Studio's smart-form PDFs match lc-form's own", () => {
           expect(differences(python[f.file][key], studio[f.file][key], key)).toEqual([]);
       });
     });
+
+  describe("the one-PDF main menu", () => {
+    const m = "main-menu";
+    it("opens with only the menu page, every form page is a template, in order", () => {
+      expect(studio[m].problems).toEqual([]);
+      expect(studio[m].pages).toHaveLength(1);
+      expect(Object.keys(studio[m].templates).length).toBe(Object.keys(python[m].templates).length);
+      expect(Object.keys(studio[m].templates).length).toBeGreaterThan(40);
+      expect(differences(python[m].pages, studio[m].pages, "pages")).toEqual([]);
+      expect(differences(python[m].templates, studio[m].templates, "templates")).toEqual([]);
+    });
+    it("has the same fields (13 forms under their codes, ACCEPT), boxes and scripts", () => {
+      const a = python[m].fields as Dump, b = studio[m].fields as Dump;
+      expect(Object.keys(b)).toEqual(Object.keys(a));
+      expect(b["ACCEPT"]).toBeDefined();
+      expect(Object.keys(b).some(n => n.startsWith("LC.applicant_name"))).toBe(true);
+      expect(Object.keys(a).flatMap(n => differences(a[n], b[n], n)).slice(0, 8)).toEqual([]);
+    });
+    it("has the same document scripts (menu, and every form's renamed), bookmarks, page mode and tick box", () => {
+      for (const key of ["scripts", "acroform", "outline", "pageMode"]) expect(differences(python[m][key], studio[m][key], key)).toEqual([]);
+      expect(Object.keys(studio[m].scripts)).toContain("00 menu");
+      expect(studio[m].outline.map((o: Dump) => o.action)[0]).toBe("menuBookmark(this);");
+      expect(studio[m].info["/Title"]).toBe("Trade Application Forms");
+    });
+  });
 
   it("negative: the comparison does bite (a moved box, a changed script, a missing field)", () => {
     const a = python["bg_form.py"], b = JSON.parse(JSON.stringify(a)) as Dump;

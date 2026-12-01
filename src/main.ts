@@ -535,6 +535,11 @@ $("#codeBtn").onclick = () => {
 $("#fileCopy").onclick = async () => { await navigator.clipboard.writeText(fileText()); $("#fileCopy").textContent = "Copied"; setTimeout(() => ($("#fileCopy").textContent = "Copy"), 1500); };
 $("#fileSave").onclick = () => download(fileText(), fileName(), "text/x-python");
 $("#blankBtn").onclick = async () => download((await pdfOf(t)) as BlobPart, `${slug(t.title)}.pdf`, "application/pdf");
+// The one-PDF main menu (all the trade forms, as lc-form's build_all.py makes it), built here; the form on screen is not part of it.
+$("#menuBtn").onclick = async () => {
+  const { buildMenuPdf, mainMenu } = await import("./smartform/menu-pdf");
+  download((await buildMenuPdf(mainMenu(SMART_FORMS))) as BlobPart, "Trade-Application-Forms.pdf", "application/pdf");
+};
 $("#saveBtn").onclick = async () => {
   const gaps = missing(),
     save = async (suffix: string) => {
