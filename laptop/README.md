@@ -26,6 +26,8 @@ PDFs you download from it are made on your laptop, so the download works.
 
 If `py unpack.py` stops with a message starting **STOP**, nothing was written. The message names the part that was damaged while copying (for example `studio-part-2.txt is damaged`). Copy just that part again and re-run the same command.
 
+If a part looks cut off when you copy it from GitHub's raw view (the end is missing, or `unpack.py` says the last part is cut short), tell the maintainer: they lower `PART_BUDGET` in `scripts/make-laptop-bundle.mjs` and regenerate smaller parts.
+
 ## Next times
 
 ```
