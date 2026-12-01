@@ -296,7 +296,7 @@ validate scripts) against a stand-in for Acrobat's document, so the checks and m
 
 | File | What it does |
 |---|---|
-| `scripts/fill-engine.py` | Run on the lc-form `.venv`: copies those scripts word for word into `src/fill/gen/*.ts` (wrapped in a function, no `eval`, so the site's content security policy holds), the menu into `gen/menu.json`, and the PDF's field list into `tests/fixtures/fill-fields.json`. Commit the output (CI has no lc-form). |
+| `scripts/fill-engine.py` | Run on the lc-form `.venv`: copies those scripts word for word into `src/fill/gen/*.ts` (wrapped in a function, no `eval`, so the site's content security policy holds), the menu into `gen/menu.json`, and the PDF's field list into `tests/fixtures/fill-fields.json`. It also writes `src/smartform/acrobat-js.ts`: the script texts (rules engine, buttons, main menu) and answer formats as plain strings, which the Studio's own PDF builder fills in. Commit the output (CI has no lc-form). |
 | `src/fill/doc.ts` | The stand-in for Acrobat's `Doc` / `Field` (`getField`, `value`, `required`, `readonly`, `display`, `fillColor` ..., `calculate`, `resetForm`, `numFields`) |
 | `src/fill/engine.ts` | When to call which script (change, keystroke, validate, buttons), and what `app.alert` and `print` do |
 | `src/fill/view.ts`, `fill.css` | The pages as `src/canvas/layout.ts` lays them out, with a live box over every PDF box; message boxes; QR page; print CSS |

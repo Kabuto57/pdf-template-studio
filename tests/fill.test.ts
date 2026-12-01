@@ -3,8 +3,8 @@
 //  (b) every form's valid answers make a QR code that zxing decodes to the answers the PDF's lcPayload gives;
 //  (c) Generate QR Code refuses while a mandatory answer is missing; (d) the menu; and the generated scripts are up to date.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import FIELDS from "./fixtures/fill-fields.json";
@@ -16,6 +16,7 @@ import { choose, MENU_TEXT } from "../src/fill/menu";
 import { codesIn, joinCodes, joinPages, joinResult, parsePayload } from "../src/qr-read";
 import { sampleFor } from "../src/sample";
 import { safe } from "../src/canvas/layout";
+import { LC_FORM, PY } from "./lc-form";
 
 const gen = (file: string) => readFileSync(new URL(`../src/fill/gen/${file}`, import.meta.url), "utf8");
 const buttonsText = gen("buttons.ts");
@@ -430,11 +431,10 @@ describe("what the page asks and says", () => {
 });
 
 describe("the generated scripts match lc-form", () => {
-  const LC_FORM = process.env.LC_FORM ?? join(homedir(), "Documents/lc-form"), PY = join(LC_FORM, ".venv/bin/python");
-  it.skipIf(!existsSync(PY))("scripts/fill-engine.py gives the same files again, byte for byte", () => {
+  it.skipIf(!PY)("scripts/fill-engine.py gives the same files again, byte for byte", () => {
     const dir = mkdtempSync(join(tmpdir(), "fill-"));
-    execFileSync(PY, ["scripts/fill-engine.py", LC_FORM, "--out", dir], { encoding: "utf8" });
-    const files = [...FILES.map(f => `src/fill/gen/${f.replace(/\.py$/, "")}.ts`), "src/fill/gen/buttons.ts", "src/fill/gen/menu.json", "tests/fixtures/fill-fields.json"];
+    execFileSync(PY!, ["scripts/fill-engine.py", LC_FORM, "--out", dir], { encoding: "utf8" });
+    const files = [...FILES.map(f => `src/fill/gen/${f.replace(/\.py$/, "")}.ts`), "src/fill/gen/buttons.ts", "src/fill/gen/menu.json", "src/smartform/acrobat-js.ts", "tests/fixtures/fill-fields.json"];
     for (const f of files) expect(readFileSync(join(dir, f), "utf8"), f).toBe(readFileSync(f, "utf8"));
   }, 60000);
   it("negative: the byte comparison does bite", () => {

@@ -3,7 +3,7 @@
 // It understands what form files use: `from ... import ...`, assignments (FORM = {...}, DEFAULTS, PDF_NAME and
 // any list or text constant), the helpers of build.py section 1 (section, text ... select, when, ticked, answered,
 // not_before, after, in_range, account_length), strings (also triple-quoted and side by side), numbers,
-// True / False / None, lists, dicts, `+` and list[index]. Loops and functions (`for`, `def`) are refused with the
+// True / False / None, lists, dicts, `+` and list[index]; an `assert ...` guard is skipped. Loops and functions (`for`, `def`) are refused with the
 // line they are on: build those forms with lc-form, or write their questions out one per line.
 import { LISTS } from "./forms";
 import type { Check, Field, Kind, Rule, Section, Template, Values } from "../pdf";
@@ -142,6 +142,11 @@ export function readFormFile(src: string): ReadForm {
       const paren = is("(") && ++k;
       do { if (is(",")) k++; if (paren && is(")")) break; dotted(); } while (is(","));
       if (paren) eat(")");
+      continue;
+    }
+    if (tok.t === "name" && tok.v === "assert") { // a guard on a list (lc_form.py's ISO_COUNTRIES): lc-form's build runs it, the editor does not; skip to the next NAME = line
+      k++;
+      while (peek() && !(peek()!.t === "name" && is("=", 1) && !is("=", 2))) k++;
       continue;
     }
     if (tok.t === "name" && is("=", 1)) { k += 2; env[tok.v] = expr(); continue; }
