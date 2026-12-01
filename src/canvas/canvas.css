@@ -60,7 +60,7 @@
 .cv-q:hover { background: var(--proof-wash); box-shadow: 0 0 0 1px rgba(31, 95, 214, .35); }
 .cv-q.cond::before { content: ""; position: absolute; left: -5px; top: calc(50% - 1.5px); width: 3px; height: 3px; border-radius: 50%; background: var(--proof); opacity: .55; }
 .cv-q.rel { box-shadow: 0 0 0 1px var(--proof); background: transparent; }
-.cv-band { cursor: grab; touch-action: none; }
+.cv-band { cursor: grab; touch-action: none; z-index: 3; }
 .cv-band:hover { background: var(--proof-wash); }
 .cv-hit.sel { box-shadow: 0 0 0 1.5px var(--proof); background: var(--proof-wash); z-index: 2; }
 /* crop marks at the corners of the selection */
@@ -219,3 +219,6 @@
 
 /* a question a country version changed or added: a small tag with the country code */
 .cv-mark { position: absolute; right: -3px; top: -7px; padding: 0 3px; font: 600 7px/10px var(--font, system-ui); letter-spacing: .04em; color: #fff; background: #b45309; border-radius: 2px; pointer-events: none; }
+
+/* editing a label or title in place */
+.cv-inline-edit { position: absolute; z-index: 10; box-sizing: border-box; padding: 0 2px; font: inherit; font-size: clamp(9px, .85vw, 13px); color: #000; background: #fff; border: 1.5px solid var(--proof); border-radius: 2px; outline: none; min-height: 0; }

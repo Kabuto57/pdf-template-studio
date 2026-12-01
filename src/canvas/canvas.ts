@@ -229,7 +229,7 @@ function build() {
         h("span", { id: "cvPages", className: "cv-meta" }),
       ),
       h("div", { className: "cv-pickbar", id: "cvPickBar", hidden: true }),
-      h("div", { className: "cv-scroll", id: "cvScroll", onpointerdown: (e: PointerEvent) => { if ((e.target as HTMLElement).closest(".cv-hit, .cv-pop, .cv-float")) return; if (picking) return stopPick(); select(undefined); } }),
+      h("div", { className: "cv-scroll", id: "cvScroll", onpointerdown: (e: PointerEvent) => { if ((e.target as HTMLElement).closest(".cv-hit, .cv-pop, .cv-float, .cv-inline-edit")) return; if (picking) return stopPick(); select(undefined); } }),
     ),
     splitter("panel-w", 280, 720, -1),
     h("aside", { className: "cv-right" },
@@ -291,6 +291,7 @@ function drawPages() {
       const band = hit("cv-band", s.x, s.y + s.h - BAND, s.w, BAND, { "data-si": String(s.si), title: `Section ${s.si + 1}: drag to move` });
       if (locked.has(`s:${t().sections[s.si]?.title ?? ""}`)) { box.classList.add("locked"); band.classList.add("locked"); }
       box.onpointerdown = e => { if (e.target === box) { e.stopPropagation(); select({ si: s.si }); } };
+      band.ondblclick = () => inlineEdit(ov, s.x, s.y + s.h - BAND, s.w, BAND, t().sections[s.si]?.title ?? "", v => { const sec = t().sections[s.si]; if (sec && v !== sec.title) renameSection(sec, v); });
       band.onpointerdown = e => startDrag(e, band, { kind: "section", si: s.si }, t().sections[s.si].title, () => select({ si: s.si }));
       ov.append(box, band);
     }
@@ -304,7 +305,7 @@ function drawPages() {
         if (picking) { e.stopPropagation(); return pickTrigger(q.id); }
         startDrag(e, box, { kind: "field", id: q.id }, f?.label ?? q.id, () => select({ si: q.si, id: q.id }));
       };
-      box.ondblclick = () => focusLabel();
+      box.ondblclick = () => inlineEdit(ov, q.x, q.y + q.h - 12, q.w, 12, f?.label ?? "", v => setLabel(q.id, v));
       ov.append(box);
     }
     for (const f of laid!.fields.filter(f => f.type === "button" && f.name.startsWith("__s"))) // a section's buttons
@@ -599,6 +600,33 @@ function showGuides(pageNo: number, xs: number[], ys: number[]) {
   const ov = document.querySelector(`.cv-page[data-page="${pageNo}"] .cv-ov`);
   for (const x of xs) ov?.append(Object.assign(h("div", { className: "cv-guide v" }), { style: `left:${pct(x, W)}` }));
   for (const y of ys) ov?.append(Object.assign(h("div", { className: "cv-guide h" }), { style: `top:${pct(H - y, H)}` }));
+}
+
+/** A box typed in on the page, over a label or a title: Enter (or clicking away) saves, Esc cancels. Changes go through edit(), so Undo works. */
+function inlineEdit(ov: HTMLElement, x: number, y: number, w: number, hh: number, value: string, save: (v: string) => void) {
+  ov.querySelectorAll(".cv-inline-edit").forEach(el => el.remove());
+  const input = h("input", { className: "cv-inline-edit", value, "aria-label": "Edit in place" }) as HTMLInputElement;
+  Object.assign(input.style, { left: pct(x, W), top: pct(H - y - hh, H), width: pct(w, W), height: pct(hh, H) });
+  let done = false;
+  const finish = (ok: boolean) => { if (done) return; done = true; input.remove(); if (ok && input.value !== value) save(input.value); };
+  input.onkeydown = e => { e.stopPropagation(); if (e.key === "Enter") finish(true); else if (e.key === "Escape") finish(false); };
+  input.onblur = () => finish(true);
+  input.onpointerdown = e => e.stopPropagation();
+  ov.append(input);
+  input.focus();
+  input.select();
+}
+/** A question's new wording (its key follows while it is still the automatic one; its lock goes with it). */
+function setLabel(id: string, label: string) {
+  const f = locate(t(), id)?.field;
+  if (!f) return;
+  const was = f.id;
+  edit(() => {
+    f.label = label;
+    if (autoKey.has(f)) { renameField(t(), f, uniqueId(t(), label || "question", f)); }
+    sel = { si: locate(t(), f.id)!.si, id: f.id };
+  });
+  if (f.id !== was && locked.delete(`q:${was}`)) { locked.add(`q:${f.id}`); drawOutline(); }
 }
 
 // ---- adding a condition by clicking on the page

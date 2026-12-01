@@ -126,6 +126,32 @@ describe.skipIf(!browser)("direct editing on the canvas in Chromium", { timeout:
     expect(await formFile(page)).toMatch(/min_height=\d+/);
   });
 
+  it("double-click a label to edit it in place: Enter saves, Esc cancels, Undo goes back", async () => {
+    const { page } = await open();
+    const q = page.locator('.cv-q[data-id="applicant_town"]');
+    await q.dblclick({ position: { x: 6, y: 4 } });
+    const box = page.locator(".cv-inline-edit");
+    expect(await box.inputValue()).toBe("Town");
+    await box.fill("City");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.querySelector('.cv-q[data-id="applicant_town"]')?.getAttribute("title")?.includes("City"));
+    expect(await page.locator(".cv-inline-edit").count()).toBe(0);
+    await page.keyboard.press("Control+z");
+    await page.waitForFunction(() => document.querySelector('.cv-q[data-id="applicant_town"]')?.getAttribute("title")?.includes("Town"));
+    // Esc leaves the wording alone
+    await q.dblclick({ position: { x: 6, y: 4 } });
+    await page.locator(".cv-inline-edit").fill("Nothing");
+    await page.keyboard.press("Escape");
+    expect(await q.getAttribute("title")).toContain("Town");
+    // a section title the same way
+    await page.locator('.cv-band[data-si="1"]').dblclick();
+    await page.locator(".cv-inline-edit").fill("Guarantee value");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.querySelector('.cv-sec[data-si="1"]')?.getAttribute("title") === "Guarantee value");
+    await page.keyboard.press("Control+z");
+    await page.waitForFunction(() => document.querySelector('.cv-sec[data-si="1"]')?.getAttribute("title") !== "Guarantee value");
+  });
+
   it.skipIf(!SHOTS)("screenshots of a selected question and a selected section", async () => {
     const { page } = await open();
     mkdirSync(SHOTS!, { recursive: true });
