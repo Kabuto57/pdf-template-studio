@@ -417,7 +417,7 @@ An example `countries/HK.json` (all parts are optional except `country`):
 }
 ```
 
-`countries/SG.json` ships as the example: it has no changes (Singapore is the base today). No other country is invented.
+`countries/SG.json` ships as the example: it has no changes (Singapore is the base today), so its forms are the base forms except that their QR version reads `1.0-SG`. No other country is invented.
 
 Things to know:
 - **Checked when the Studio starts.** A file that is not valid (a typo like `"lable"`, a bad code) is named in a message and left out. A change to a form
