@@ -16,9 +16,16 @@ export const PART_BUDGET = 800_000; // bytes of body per part; GitHub's raw view
 const KEEP = /^(package\.json|package-lock\.json|vite\.config\.ts|tsconfig\.json|[^/]+\.html|(src|public|countries|forms|pdfbuild|fill|trade-ops)\/.+)$/;
 const sha = b => createHash("sha256").update(b).digest("hex");
 
+// The copy on the laptop has no scripts/ folder, so it must not carry the script that regenerates these parts.
+function withoutLaptopScript(json) {
+  const pkg = JSON.parse(json);
+  delete pkg.scripts.laptop;
+  return Buffer.from(JSON.stringify(pkg, null, 2) + "\n");
+}
+
 export function repoFiles() {
   const names = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 26 }).split("\0").filter(n => KEEP.test(n) && !n.endsWith("README.md"));
-  return names.sort().map(path => ({ path, data: readFileSync(join(root, path)) }));
+  return names.sort().map(path => ({ path, data: path === "package.json" ? withoutLaptopScript(readFileSync(join(root, path), "utf8")) : readFileSync(join(root, path)) }));
 }
 
 /** files: [{path, data: Buffer}] -> [{name, text}] */

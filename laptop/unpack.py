@@ -2,7 +2,8 @@
 
 Standard library only, Python 3.8+.  Usage (Windows):   py unpack.py            then follow the printed steps
     py unpack.py --out some-folder      choose the folder (default: pdf-template-studio next to this file)
-    py unpack.py --update               overwrite the files in an existing folder (newer parts)
+    py unpack.py --update               overwrite the files in an existing folder (newer parts) and remove project
+                                        files the new parts no longer have (never node_modules, dist or anything else)
     py unpack.py --run                  unpack, then npm ci, npm run build, and start the Studio on port 8080
 
 Everything is checked BEFORE anything is written: every part's checksum, every file's checksum, every path.
@@ -12,6 +13,7 @@ import argparse
 import base64
 import binascii
 import hashlib
+import os
 import re
 import shutil
 import subprocess
@@ -26,6 +28,9 @@ MAX_TOTAL_BYTES = 150_000_000
 HEAD = re.compile(r"^PTS-BUNDLE 1 part (\d+) of (\d+) sha256 ([0-9a-f]{64})$")
 FILE_HEAD = re.compile(r"^@@ ([0-9a-f]{64}) (\d+) (\S+)$")
 PATH_OK = re.compile(r"^[A-Za-z0-9._@+-]+(/[A-Za-z0-9._@+-]+)*$")  # no drive, backslash, leading slash, spaces
+# --update removes files the bundle no longer has, but only inside these (never node_modules/, dist/ or anything else)
+MANAGED_DIRS = ("src", "public", "countries", "forms", "fill", "trade-ops", "pdfbuild")
+MANAGED_ROOT = re.compile(r"^(package\.json|package-lock\.json|vite\.config\.ts|tsconfig\.json|[^/]+\.html)$")
 UTF16_BOMS = (bytes([255, 254]), bytes([254, 255]))  # Notepad's "Unicode" save
 
 
@@ -147,6 +152,29 @@ def write_files(files, out, update):
             raise Stop("Refusing to write %s: it would leave the folder." % path)
         with open(str(dest), "wb") as f:
             f.write(data)
+    return remove_stale(root, {p for p, _ in files}) if update else []
+
+
+def remove_stale(root, keep):
+    """Remove project files (inside MANAGED_DIRS and the root config files) that the bundle does not have."""
+    gone = []
+    for name in sorted(p.name for p in root.iterdir()):
+        p = root / name
+        if p.is_symlink() or not p.is_dir():
+            if MANAGED_ROOT.match(name) and name not in keep:
+                p.unlink()
+                gone.append(name)
+        elif name in MANAGED_DIRS:
+            for here, dirs, names in os.walk(str(p), topdown=False, followlinks=False):
+                for n in names + [d for d in dirs if os.path.islink(os.path.join(here, d))]:
+                    f = os.path.join(here, n)
+                    rel = os.path.relpath(f, str(root)).replace(os.sep, "/")
+                    if rel not in keep:
+                        os.unlink(f)
+                        gone.append(rel)
+                if not os.listdir(here):
+                    os.rmdir(here)
+    return gone
 
 
 def main(argv=None):
@@ -160,13 +188,15 @@ def main(argv=None):
     out = Path(a.out) if a.out else here / "pdf-template-studio"
     try:
         files = unpack_files(load_parts(Path(a.parts) if a.parts else here))
-        write_files(files, out, a.update)
+        removed = write_files(files, out, a.update)
     except Stop as e:
         print("\nSTOP: %s\nNothing was %s.\n" % (e, "changed" if a.update else "written"), file=sys.stderr)
         return 1
     print("OK: %d files unpacked into %s" % (len(files), out))
+    for r in removed:
+        print("Removed (no longer part of the Studio): %s" % r)
     if not a.run:
-        print("\nNext, in a command prompt:\n  cd /d %s\n  npm ci\n  npm run build\n  py -m http.server 8080 -d dist\n"
+        print("\nNext, in a command prompt:\n  cd /d %s\n  npm ci\n  npm run build\n  py -m http.server 8080 --bind 127.0.0.1 -d dist\n"
               "Then open http://localhost:8080/studio.html" % out)
         return 0
     npm = shutil.which("npm")
@@ -178,7 +208,7 @@ def main(argv=None):
             print("STOP: 'npm %s' failed (see above)." % " ".join(s), file=sys.stderr)
             return 1
     print("\nOpen http://localhost:8080/studio.html  (press Ctrl+C to stop)")
-    return subprocess.call([sys.executable, "-m", "http.server", "8080", "-d", "dist"], cwd=str(out))
+    return subprocess.call([sys.executable, "-m", "http.server", "8080", "--bind", "127.0.0.1", "-d", "dist"], cwd=str(out))
 
 
 if __name__ == "__main__":
