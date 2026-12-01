@@ -359,7 +359,6 @@ function paintSelection() {
     const related = new Set([...(f ? rulesOf(f).map(r => r.field) : []), ...dependents(t(), sel.id).map(d => d.id)]);
     for (const id of related) document.querySelectorAll(`.cv-q[data-id="${CSS.escape(id)}"]`).forEach(el => el.classList.add("rel"));
   } else if (sel) document.querySelectorAll(`.cv-sec[data-si="${sel.si}"]`).forEach(el => el.classList.add("sel"));
-  document.querySelectorAll<HTMLElement>("#cvOutline li").forEach((li, i) => li.classList.toggle("on", sel?.si === i));
   drawLogic();
   drawHandles();
 }
@@ -799,12 +798,60 @@ function autoScroll(ev: PointerEvent) {
   else if (ev.clientY > r.bottom - 40) scroll.scrollTop += 14;
 }
 
-// ---- outline
+// ---- outline: pages > sections > questions. Click selects (and shows it on the page); drag reorders by the same rules as on the page;
+// Lock keeps one from being moved or resized in the Studio.
 function drawOutline() {
-  document.getElementById("cvOutline")!.replaceChildren(...t().sections.map((s, si) =>
-    h("li", { className: sel?.si === si ? "on" : "" },
-      h("button", { type: "button", onclick: () => { select({ si }); scrollTo(si); } },
-        h("span", { className: "cv-no" }, String(si + 1)), h("span", { className: "cv-name" }, s.title || "Untitled"), h("span", { className: "cv-n" }, String(s.fields.length))))));
+  const byPage = new Map<number, number[]>();
+  t().sections.forEach((_, si) => { const p = laid?.sections.find(x => x.si === si)?.page ?? 0; (byPage.get(p) ?? byPage.set(p, []).get(p)!).push(si); });
+  document.getElementById("cvOutline")!.replaceChildren(...[...byPage].sort(([a], [b]) => a - b).map(([p, sis]) =>
+    h("li", { className: "cv-pg" }, h("div", { className: "cv-pgname" }, `Page ${p + 1}`), h("ol", {}, ...sis.map(outlineSection)))));
+}
+function outlineRow(cls: string, selected: boolean, attrs: Record<string, string>, label: Node[], what: Dragged, name: string, target: NonNullable<Sel>, show: () => void) {
+  const on = isLocked(target);
+  const main = h("button", { type: "button", className: "cv-rowbtn", title: on ? "Locked: click to select. Drag does nothing until it is unlocked" : "Click to select, drag to move" }, ...label);
+  main.onpointerdown = e => treeDrag(e, main, what, name, () => { select(target); show(); });
+  const lock = h("button", { type: "button", className: "cv-lock", "aria-pressed": String(on), title: on ? "Unlock: allow moving and resizing" : "Lock: stop it being moved or resized in the Studio (not saved in the form)", "aria-label": `${on ? "Unlock" : "Lock"} ${name}`, onclick: (e: Event) => { e.stopPropagation(); toggleLock(target); } }, on ? "Locked" : "Lock");
+  return h("div", { className: `cv-row ${cls}${selected ? " on" : ""}${on ? " is-locked" : ""}`, ...attrs }, main, lock);
+}
+function outlineSection(si: number) {
+  const s = t().sections[si];
+  return h("li", { className: "cv-sec-li" },
+    outlineRow("sec", sel?.si === si && !sel.id, { "data-si": String(si) },
+      [h("span", { className: "cv-no" }, String(si + 1)), h("span", { className: "cv-name" }, s.title || "Untitled"), h("span", { className: "cv-n" }, String(s.fields.length))],
+      { kind: "section", si }, s.title || "Untitled", { si }, () => scrollTo(si)),
+    h("ol", {}, ...s.fields.map((f, qi) => h("li", {}, outlineRow("q", sel?.id === f.id, { "data-si": String(si), "data-id": f.id },
+      [h("span", { className: "cv-no" }, `${si + 1}.${qi + 1}`), h("span", { className: "cv-name" }, f.label || f.id)],
+      { kind: "field", id: f.id }, f.label || f.id, { si, id: f.id }, () => scrollTo(si, f.id))))));
+}
+/** Dragging a row of the outline: the same moves as on the page (a question before or after another, or into a section; a section before or after another). */
+function treeDrag(e: PointerEvent, btn: HTMLElement, what: Dragged, name: string, click: () => void) {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  const x0 = e.clientX, y0 = e.clientY, stuck = what.kind === "field" ? locked.has(`q:${what.id}`) : what.kind === "section" && locked.has(`s:${t().sections[what.si]?.title ?? ""}`);
+  let ghost: HTMLElement | undefined, drop: Drop | number | undefined;
+  const clear = () => document.querySelectorAll(".cv-row.drop-before, .cv-row.drop-after").forEach(r => r.classList.remove("drop-before", "drop-after"));
+  btn.setPointerCapture(e.pointerId);
+  btn.onpointermove = ev => {
+    if (stuck || (!ghost && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5)) return;
+    ghost ??= document.body.appendChild(h("div", { className: "cv-ghost" }, name.length > 40 ? `${name.slice(0, 38)}…` : name));
+    Object.assign(ghost.style, { left: `${ev.clientX + 12}px`, top: `${ev.clientY + 10}px` });
+    clear();
+    drop = undefined;
+    const row = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>("#cvOutline .cv-row");
+    if (!row) return;
+    const r = row.getBoundingClientRect(), after = ev.clientY > r.top + r.height / 2, si = +row.dataset.si!, id = row.dataset.id;
+    const at = (qi: number): Drop => ({ si, qi, page: 0, x: 0, y: 0, h: 0, vertical: false });
+    drop = what.kind === "section" ? si + (after ? 1 : 0) : id ? at(locate(t(), id)!.qi + (after ? 1 : 0)) : at(after ? t().sections[si].fields.length : 0);
+    row.classList.add(after ? "drop-after" : "drop-before");
+  };
+  btn.onpointerup = btn.onpointercancel = ev => {
+    btn.onpointermove = btn.onpointerup = btn.onpointercancel = null;
+    ghost?.remove();
+    clear();
+    if (!ghost) return click();
+    if (ev.type === "pointercancel" || drop === undefined) return;
+    finishDrop(what, drop);
+  };
 }
 function scrollTo(si: number, id?: string) {
   const el = document.querySelector(id ? `.cv-q[data-id="${CSS.escape(id)}"]` : `.cv-sec[data-si="${si}"]`);

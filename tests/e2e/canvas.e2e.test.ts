@@ -177,6 +177,71 @@ describe.skipIf(!browser)("direct editing on the canvas in Chromium", { timeout:
     expect(await page.locator(".cv-guide").count()).toBe(0);
   });
 
+  const order = async (page: any) => {
+    const file = await formFile(page);
+    return ["applicant_tel", "applicant_email"].map(id => file.indexOf(`"${id}"`));
+  };
+  const row = (id: string) => `#cvOutline .cv-row.q[data-id="${id}"]`;
+
+  it("the outline is pages > sections > questions: click selects on the page, drag reorders", async () => {
+    const { page } = await open();
+    expect(await page.locator("#cvOutline .cv-pgname").first().textContent()).toBe("Page 1");
+    expect(await page.locator("#cvOutline .cv-row.sec").count()).toBeGreaterThan(3);
+    await page.click(`${row("applicant_email")} .cv-rowbtn`);
+    expect(await page.locator('.cv-q[data-id="applicant_email"].sel').count()).toBe(1); // selected on the page
+    expect(await page.locator(`${row("applicant_email")}.on`).count()).toBe(1);
+    await page.click('#cvOutline .cv-row.sec[data-si="1"] .cv-rowbtn');
+    expect(await page.locator('.cv-sec[data-si="1"].sel').count()).toBe(1);
+    // drag Email above Tel
+    const [tel0, email0] = await order(page);
+    expect(tel0).toBeLessThan(email0);
+    const from = await centre(page, `${row("applicant_email")} .cv-rowbtn`), to = await page.locator(`${row("applicant_tel")}`).boundingBox();
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x + 40, to.y + 3, { steps: 8 }); // top half of the Tel row: before it
+    expect(await page.locator(".cv-row.drop-before").count()).toBe(1);
+    await page.mouse.up();
+    const [tel1, email1] = await order(page);
+    expect(email1).toBeLessThan(tel1);
+    // and a section row onto another reorders sections
+    const titleAt = async (si: number) => page.locator(`.cv-sec[data-si="${si}"]`).first().getAttribute("title");
+    const [t0, t1] = [await titleAt(0), await titleAt(1)];
+    const s0 = await centre(page, '#cvOutline .cv-row.sec[data-si="0"] .cv-rowbtn'), s1 = await page.locator('#cvOutline .cv-row.sec[data-si="1"]').boundingBox();
+    await page.mouse.move(s0.x, s0.y);
+    await page.mouse.down();
+    await page.mouse.move(s1.x + 40, s1.y + s1.height - 2, { steps: 8 }); // bottom half: after it
+    await page.mouse.up();
+    expect([await titleAt(0), await titleAt(1)]).toEqual([t1, t0]);
+  });
+
+  it("a locked question cannot be dragged or resized; unlocked it can", async () => {
+    const { page } = await open();
+    await page.hover(row("applicant_email"));
+    await page.click(`${row("applicant_email")} .cv-lock`);
+    await page.click(`${row("applicant_email")} .cv-rowbtn`);
+    expect(await page.locator(".cv-handle").count()).toBe(0); // no handles on a locked box
+    const dragEmail = async () => {
+      const from = await centre(page, '.cv-q[data-id="applicant_email"]'), to = await centre(page, '.cv-q[data-id="applicant_tel"]');
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(to.x - 60, to.y, { steps: 8 });
+      await page.mouse.move(to.x - 20, to.y, { steps: 8 });
+      await page.mouse.up();
+    };
+    await dragEmail();
+    const [tel, email] = await order(page);
+    expect(tel).toBeLessThan(email); // did not move
+    // not in the exported form file: no mention of the lock
+    expect(await formFile(page)).not.toMatch(/\block/i);
+    await page.hover(row("applicant_email"));
+    await page.click(`${row("applicant_email")} .cv-lock`);
+    await page.locator('.cv-q[data-id="applicant_email"]').click({ position: { x: 4, y: 4 } });
+    expect(await page.locator(".cv-handle.e").count()).toBe(1);
+    await dragEmail();
+    const [tel2, email2] = await order(page);
+    expect(email2).toBeLessThan(tel2);
+  });
+
   it.skipIf(!SHOTS)("screenshots of a selected question and a selected section", async () => {
     const { page } = await open();
     mkdirSync(SHOTS!, { recursive: true });
