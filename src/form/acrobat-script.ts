@@ -13,7 +13,7 @@ import { activeRules } from "./rules";
 import { dateIds } from "./dates";
 import { ACCENT, H, INK, M, W, WHITE } from "./look";
 import { BAD_CHARS, FORMATS, safe, subId, type Field, type Kind, type Rule, type Template } from "./types";
-// The scripts themselves are plain JavaScript files in pdfbuild/js/, shared with the Python builder (pdfbuild/build_form.py).
+// The scripts themselves are plain JavaScript files in pdfbuild/js/.
 import RULES_JS from "../../pdfbuild/js/rules.js?raw";
 import PAYLOAD_JS from "../../pdfbuild/js/payload.js?raw";
 import QR_JS from "../../pdfbuild/js/qr.js?raw";

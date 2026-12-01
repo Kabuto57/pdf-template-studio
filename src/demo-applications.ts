@@ -1,5 +1,5 @@
 // SAMPLE FILLED APPLICATIONS
-// The "Sample filled PDFs" in the Template Studio (written to public/samples/ by scripts/lc-pdfs.test.ts). Each one is a real LC application PDF, made by
+// The "Sample filled PDFs" in the Template Studio (static files in public/samples/). Each one is a real LC application PDF, made by
 // buildPdf from different answers, and each shows a different situation ops meets every day.
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { LC, LC_SAMPLE } from "./lc";

@@ -14,7 +14,7 @@
 //   activeIf: ticked("x")          only applies when x is ticked, but optional
 //   max: 35                        at most 35 characters
 //   format: "amount"               amount / number / phone / account (see FORMATS in form/types.ts)
-// After a change: npm test, then LC_PDFS=1 npx vitest run scripts/lc-pdfs, then git push.
+// After a change: npm test.
 import type { Field, Rule, Section, Template, Values } from "./pdf";
 import { CURRENCIES } from "./lists";
 

@@ -11,7 +11,7 @@ const blank = (v: unknown) => v === undefined || v === "" || v === false || (Arr
 const ids = (data: Values, kind: string) => validateLc(data).filter(i => i.kind === kind).map(i => i.id).sort();
 
 describe("LC JSON Schema", () => {
-  it("the published schema is up to date with lc.ts (else run LC_PDFS=1 npx vitest run scripts/lc-pdfs)", () => {
+  it("the published schema is up to date with lc.ts (regenerate public/lc-application.schema.json by hand)", () => {
     expect(JSON.parse(readFileSync("public/lc-application.schema.json", "utf8"))).toEqual(toSchema(LC.template));
   });
 

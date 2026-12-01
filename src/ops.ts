@@ -667,8 +667,7 @@ function decide(open: number, items: string[]) {
       "div",
       { className: `decision done ${mail.decision ?? "approve"}` },
       h("b", {}, mail.decision === "reject" ? "Rejected" : "Approved"),
-      ` and submitted to the workflow as case ${mail.caseId} `,
-      h("a", { href: "../back-end/" }, "See it in the back end"),
+      ` and submitted to the workflow as case ${mail.caseId}`,
       mail.reason ? h("span", {}, ` · Reason: ${mail.reason}`) : "",
     );
   const pick = (d: typeof decision, text: string) =>
