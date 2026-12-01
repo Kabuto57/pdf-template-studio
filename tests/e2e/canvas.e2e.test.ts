@@ -267,6 +267,7 @@ describe.skipIf(!browser)("direct editing on the canvas in Chromium", { timeout:
     for (let i = 0; i < 30; i++) await page.keyboard.press("Control+=");
     const scrolled = () => page.evaluate(() => { const s = document.getElementById("cvScroll")!; return [s.scrollLeft, s.scrollTop]; });
     await page.evaluate(() => { const s = document.getElementById("cvScroll")!; s.scrollLeft = 200; s.scrollTop = 300; });
+    await page.waitForTimeout(300); // the page is still settling after the zoom steps: read the position once it has
     const [l0, t0] = await scrolled();
     await page.keyboard.down("Space");
     await page.mouse.move(at.x, at.y);
