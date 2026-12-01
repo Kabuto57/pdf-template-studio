@@ -1,10 +1,11 @@
 // Country versions of the smart forms: the merge, the recording of edits, the country file, and the PDFs a country exports.
 import { PDFDocument, PDFName, PDFRawStream, PDFDict, PDFArray, PDFString, decodePDFRawStream } from "pdf-lib";
 import { describe, expect, it } from "vitest";
-import { LISTS, SMART_FORMS, type SmartForm } from "../src/canvas/forms";
+import { LISTS, SMART_FORMS } from "../src/canvas/forms";
+import { formKey } from "../src/form/acrobat-script";
 import { allFields } from "../src/canvas/edit";
 import { writePdf } from "../src/canvas/write-pdf";
-import { applyChanges, canon, diffForm, keepStale, mergeCountry, nameFor, readCountry, revertQuestion, withChanges, type CountryFile, type FormChanges } from "../src/countries/merge";
+import { applyChanges, canon, countryCode, diffForm, keepStale, mergeCountry, nameFor, readCountry, revertQuestion, withChanges, type CountryFile, type FormChanges } from "../src/countries/merge";
 import { publishedCountries } from "../src/countries/store";
 import { buildFormPdf } from "../src/smartform/form-pdf";
 import { buildMenuPdf, mainMenu } from "../src/smartform/menu-pdf";
@@ -75,12 +76,15 @@ describe("merging a country's changes into the base form", () => {
     expect(stale).toHaveLength(5);
     for (const say of ['"gone" is hidden', '"gone2" is changed', 'the list "NOPE"', 'after "gone3"', '"a" is already']) expect(stale.join("\n")).toContain(say);
   });
-  it("reports unknown forms and menu forms in a whole country as stale, and names the country in each form's QR version", () => {
+  it("reports unknown forms and menu forms in a whole country as stale, and names the country in the QR version of each form it changes", () => {
     const c: CountryFile = { country: "HK", forms: { "nope.py": { hide: ["x"] } }, menu: { forms: ["lc_form.py", "lc_pipe_form.py"] } };
     const { forms, stale, menu } = mergeCountry(SMART_FORMS, c);
-    expect(stale).toEqual(["nope.py: there is no such form", "menu: lc_pipe_form.py is not a form the main menu can list"]);
+    expect(stale).toEqual(['forms["nope.py"]: there is no such form', "menu: lc_pipe_form.py is not a form the main menu can list"]);
     expect(menu.files).toEqual(["lc_form.py"]);
-    expect(forms.find(f => f.file === "lc_form.py")!.form.formCode).toBe("Form LC-01 · v1.0-HK · Nov 2026");
+    expect(forms.find(f => f.file === "lc_form.py")!.form.formCode).toBe("Form LC-01 · v1.0 · Nov 2026"); // no changes to this form: the base version
+    const changed = mergeCountry(SMART_FORMS, { country: "HK", forms: { "lc_form.py": { hide: ["applicant_name_4"] } } }).forms;
+    expect(changed.find(f => f.file === "lc_form.py")!.form.formCode).toBe("Form LC-01 · v1.0-HK · Nov 2026");
+    expect(changed.find(f => f.file === "bg_form.py")!.form.formCode).toBe("Form BG-01 · v1.0 · Nov 2026"); // the country left this form alone
   });
 });
 
@@ -119,6 +123,25 @@ describe("recording edits as a country's changes", () => {
   });
 });
 
+describe("the form code and version a QR code carries (formKey)", () => {
+  it("is the base version for a base form and 'version-CC' for a country version", () => {
+    expect(formKey({ title: "T", formCode: "Form LC-01 · v1.0 · Nov 2026" })).toEqual({ form: "LC-01", version: "1.0" });
+    expect(formKey({ title: "T", formCode: "Form LC-01 · v1.0-HK · Nov 2026" })).toEqual({ form: "LC-01", version: "1.0-HK" });
+    expect(formKey({ title: "T", formCode: "Form LC-01 · v2.1-ID" })).toEqual({ form: "LC-01", version: "2.1-ID" });
+  });
+});
+
+describe("the country in a form code", () => {
+  it("is added after the version, and replaced (not garbled) when the code already has one", () => {
+    expect(countryCode("Form LC-01 · v1.0 · Nov 2026", "HK")).toBe("Form LC-01 · v1.0-HK · Nov 2026");
+    expect(countryCode("Form LC-01 · v1.0-HK · Nov 2026", "HK")).toBe("Form LC-01 · v1.0-HK · Nov 2026");
+    expect(countryCode("Form LC-01 · v1.0-HK · Nov 2026", "SG")).toBe("Form LC-01 · v1.0-SG · Nov 2026");
+    expect(countryCode("Form T-01 · v12", "ID")).toBe("Form T-01 · v12-ID");
+    expect(countryCode("Form T-01", "ID")).toBe("Form T-01");
+    expect(countryCode(undefined, "ID")).toBeUndefined();
+  });
+});
+
 describe("storing what was recorded", () => {
   it("keeps stale changes through a new diff, so they stay listed until removed from the file", () => {
     const edited = base();
@@ -140,18 +163,32 @@ describe("a country file", () => {
     expect(readCountry(ok)).toEqual(ok);
     expect(() => readCountry({ country: "hk" })).toThrow(/two capital letters/);
     expect(() => readCountry({ country: "HK", hidden: [] })).toThrow(/"hidden" is not a setting/);
-    expect(() => readCountry({ country: "HK", forms: { "x.py": { change: { a: { lable: "x" } } } } })).toThrow(/forms.x.py.change.a: "lable" is not a setting/);
+    expect(() => readCountry({ country: "HK", forms: { "x.py": { change: { a: { lable: "x" } } } } })).toThrow(/forms\["x.py"\].change\["a"\]: "lable" is not a setting/);
     expect(() => readCountry({ country: "HK", forms: { "x.py": { change: { a: { max: 0 } } } } })).toThrow(/max must be a whole number/);
     expect(() => readCountry({ country: "HK", forms: { "x.py": { add: [{ question: { id: "n", label: "N", kind: "blob" } }] } } })).toThrow(/needs "id", "label" and a "kind"/);
     expect(() => readCountry([])).toThrow(/not a JSON object/);
   });
-  it("SG.json, shipped in countries/, is valid and has no changes: its forms are the base forms (but for the QR version)", () => {
+  it("checks an added question in full, and refuses forms that are not objects", () => {
+    const add = (question: unknown) => ({ country: "HK", forms: { "x.py": { add: [{ question }] } } });
+    const good = { id: "n", label: "N", kind: "select", options: ["A"], max: 5, half: true, required: true };
+    expect(readCountry(add(good))).toEqual(add(good));
+    expect(() => readCountry(add({ ...good, max: 0 }))).toThrow(/forms\["x.py"\].add\[0\].question.max must be a whole number/);
+    expect(() => readCountry(add({ ...good, max: 2.5 }))).toThrow(/max must be a whole number/);
+    expect(() => readCountry(add({ ...good, half: "yes" }))).toThrow(/half must be true or false/);
+    expect(() => readCountry(add({ ...good, options: "CURRENCIES" }))).toThrow(/options must be a list of choices/);
+    expect(() => readCountry(add({ ...good, options: [] }))).toThrow(/needs "options"/);
+    expect(() => readCountry(add({ id: "n", label: "N", kind: "radio" }))).toThrow(/a "radio" question needs "options"/);
+    expect(() => readCountry(add({ id: "", label: "N", kind: "text" }))).toThrow(/needs "id", "label" and a "kind"/);
+    for (const forms of [null, [], "x", 3]) expect(() => readCountry({ country: "HK", forms })).toThrow(/"forms" must be an object/);
+    expect(() => readCountry({ country: "HK", forms: { "x.py": { change: "abc" } } })).toThrow(/change must be an object/);
+    expect(() => readCountry({ country: "HK", forms: { "x.py": null } })).toThrow(/forms\["x.py"\] must be/);
+  });
+  it("SG.json, shipped in countries/, is valid and has no changes: its forms are exactly the base forms, with the base QR version", () => {
     const sg = publishedCountries().SG;
     expect(sg).toEqual({ country: "SG", name: "Singapore" });
     const { forms, stale } = mergeCountry(SMART_FORMS, sg);
     expect(stale).toEqual([]);
-    const strip = (f: SmartForm) => canon({ ...f, form: { ...f.form, formCode: undefined } });
-    expect(forms.map(strip)).toEqual(SMART_FORMS.map(strip));
+    expect(forms.map(f => canon(f))).toEqual(SMART_FORMS.map(f => canon(f)));
   });
   it("names its PDFs with the country; Base keeps its names", () => {
     expect(nameFor("LC-Application.pdf", "HK")).toBe("LC-Application-HK.pdf");

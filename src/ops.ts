@@ -61,7 +61,7 @@ interface Opened {
   // form: which known form the printed copy was read with; unknown: the QR code names a form the workbench doesn't know
   qrSkipped?: string; // the QR cross-check did not run (a refused or unreadable QR code), and why
   qrNotice?: string; // the code was read, but something about the reading is worth a look (pages too large to read)
-  qr?: { payload: Payload; page: number; codes: number; mismatches: Mismatch[]; printed: boolean; textless?: boolean; form?: string; unknown?: boolean };
+  qr?: { payload: Payload; page: number; codes: number; mismatches: Mismatch[]; printed: boolean; textless?: boolean; form?: string; unknown?: boolean; note?: string };
 }
 let current: Opened | undefined,
   showEmpty = false,
@@ -178,8 +178,8 @@ async function open(bytes: Uint8Array, name: string, mail?: Mail) {
           rows: t.sections.flatMap(s => s.fields.map(f => ({ section: s.title, id: f.id, label: f.label, value: data[f.id] ?? "", required: isRequired(f, data) || undefined }))),
         };
         const { mismatches, readable } = q.matchPrinted(t, found.payload, words);
-        qr = { ...found, printed, mismatches, textless: !readable, form: `${known!.key} (${known!.source})` };
-      } else qr = { ...found, printed, mismatches: q.matchFields(t, found.payload, result!.data) };
+        qr = { ...found, printed, mismatches, textless: !readable, form: `${known!.key} (${known!.source})`, note: known!.note };
+      } else qr = { ...found, printed, mismatches: q.matchFields(t, found.payload, result!.data), note: known?.note };
     }
     if (!result?.rows.length) {
       const lines = await text()
@@ -311,6 +311,7 @@ function render() {
     issues.push({ id: m.id, msg: qr!.printed ? `the QR code says "${m.qr}", but it is not on the printed pages` : `the QR code says "${m.qr || "(blank)"}", the form says "${m.pdf || "(blank)"}": the code is out of date` });
   for (const msg of qrNotes(current!)) issues.push({ id: "QR code", msg });
   if (qr?.unknown) issues.push({ id: "QR code", msg: `form ${qr.payload.form} version ${qr.payload.version} is not known here, so the answers are shown as they are, without questions or checks. Add its blank PDF under Forms.` });
+  if (qr?.note) issues.push({ id: "QR code", msg: qr.note });
   if (qr && !qr.payload.complete) issues.push({ id: "QR code", msg: "the form was not complete when the code was generated" });
   if (qr?.printed) for (const id of qr.payload.truncated ?? []) issues.push({ id, msg: "shortened in the QR code to fit; ask the customer for the full text" });
   const label = (id: string) => rows.find(r => r.id === id)?.label ?? id;
@@ -383,7 +384,7 @@ function render() {
           { className: "src" },
           mail ? `From ${mail.from} · Received ${when(mail.sent)} · Attachment: ${name}` : `Uploaded file · ${name}`,
           vendor ? ` · read from the current smart form (${vendor})` : "",
-          qr?.printed ? ` · fields removed (printed copy): answers read from the QR code${qr.codes > 1 ? `s (${qr.codes} codes joined)` : ""} on page ${qr.page}${qr.form ? `, form ${qr.form}` : ""}` : "",
+          qr?.printed ? ` · fields removed (printed copy): answers read from the QR code${qr.codes > 1 ? `s (${qr.codes} codes joined)` : ""} on page ${qr.page}${qr.form ? `, form ${qr.form}` : ""}${qr.note ? ` (${qr.note})` : ""}` : "",
         ),
       ),
       h(

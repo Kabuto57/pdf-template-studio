@@ -14,7 +14,7 @@
 // Everything except "country" is optional. Merge order inside a form: change, add, hide.
 import { allFields, locate, removeField } from "../canvas/edit";
 import { LISTS, type SmartForm } from "../canvas/forms";
-import { KINDS, type Field, type Template } from "../pdf";
+import { KINDS, hasOptions, type Field, type Kind, type Template } from "../pdf";
 import { MENU } from "../smartform/acrobat-js";
 import type { MenuOptions } from "../smartform/menu-pdf";
 
@@ -34,6 +34,7 @@ export interface CountryFile {
 }
 
 const obj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
+const whole = (x: unknown) => Number.isInteger(x) && (x as number) > 0;
 const strings = (x: unknown): x is string[] => Array.isArray(x) && x.every(s => typeof s === "string");
 
 // ---- Reading a file (checked on load; a plain sentence for the first thing wrong)
@@ -51,29 +52,37 @@ export function readCountry(raw: unknown): CountryFile {
     if (raw.menu.title !== undefined && typeof raw.menu.title !== "string") throw new Error('menu "title" must be text');
     if (raw.menu.forms !== undefined && !strings(raw.menu.forms)) throw new Error('menu "forms" must be a list of form file names');
   }
+  if (raw.forms !== undefined && !obj(raw.forms)) throw new Error('"forms" must be an object keyed by form file, e.g. { "lc_form.py": {...} }');
   for (const [file, ch] of Object.entries(raw.forms ?? {})) {
-    const at = `forms.${file}`;
+    const at = `forms[${JSON.stringify(file)}]`;
     if (!obj(ch)) throw new Error(`${at} must be { "hide": ..., "change": ..., "add": ... }`);
     only(at, ch, ["hide", "change", "add"]);
     if (ch.hide !== undefined && !strings(ch.hide)) throw new Error(`${at}.hide must be a list of question keys`);
-    for (const [id, c] of Object.entries(ch.change ?? {})) {
-      if (!obj(c)) throw new Error(`${at}.change.${id} must be an object`);
-      only(`${at}.change.${id}`, c, ["label", "required", "max", "options"]);
-      if (c.label !== undefined && typeof c.label !== "string") throw new Error(`${at}.change.${id}.label must be text`);
-      if (c.required !== undefined && typeof c.required !== "boolean") throw new Error(`${at}.change.${id}.required must be true or false`);
-      if (c.max !== undefined && c.max !== null && !(Number.isInteger(c.max) && (c.max as number) > 0)) throw new Error(`${at}.change.${id}.max must be a whole number above 0, or null`);
-      if (c.options !== undefined && typeof c.options !== "string" && !strings(c.options)) throw new Error(`${at}.change.${id}.options must be a list name or a list of choices`);
-    }
     if (ch.change !== undefined && !obj(ch.change)) throw new Error(`${at}.change must be an object keyed by question`);
-    if (ch.add !== undefined && !Array.isArray(ch.add)) throw new Error(`${at}.add must be a list`);
-    for (const a of (ch.add ?? []) as unknown[]) {
-      if (!obj(a)) throw new Error(`${at}.add: each entry is { "after": ..., "question": {...} }`);
-      only(`${at}.add`, a, ["after", "question"]);
-      const q = a.question;
-      if (a.after !== undefined && typeof a.after !== "string") throw new Error(`${at}.add: "after" must be a question key`);
-      if (!obj(q) || typeof q.id !== "string" || typeof q.label !== "string" || !(typeof q.kind === "string" && q.kind in KINDS))
-        throw new Error(`${at}.add: "question" needs "id", "label" and a "kind" (${Object.keys(KINDS).join(", ")})`);
+    for (const [id, c] of Object.entries(ch.change ?? {})) {
+      const w = `${at}.change[${JSON.stringify(id)}]`;
+      if (!obj(c)) throw new Error(`${w} must be an object`);
+      only(w, c, ["label", "required", "max", "options"]);
+      if (c.label !== undefined && typeof c.label !== "string") throw new Error(`${w}.label must be text`);
+      if (c.required !== undefined && typeof c.required !== "boolean") throw new Error(`${w}.required must be true or false`);
+      if (c.max !== undefined && c.max !== null && !whole(c.max)) throw new Error(`${w}.max must be a whole number above 0, or null`);
+      if (c.options !== undefined && typeof c.options !== "string" && !strings(c.options)) throw new Error(`${w}.options must be a list name or a list of choices`);
     }
+    if (ch.add !== undefined && !Array.isArray(ch.add)) throw new Error(`${at}.add must be a list`);
+    ((ch.add ?? []) as unknown[]).forEach((a, n) => {
+      const w = `${at}.add[${n}]`;
+      if (!obj(a)) throw new Error(`${w} must be { "after": ..., "question": {...} }`);
+      only(w, a, ["after", "question"]);
+      if (a.after !== undefined && typeof a.after !== "string") throw new Error(`${w}.after must be a question key`);
+      const q = a.question;
+      if (!obj(q) || typeof q.id !== "string" || !q.id || typeof q.label !== "string" || !(typeof q.kind === "string" && q.kind in KINDS))
+        throw new Error(`${w}.question needs "id", "label" and a "kind" (${Object.keys(KINDS).join(", ")})`);
+      if (q.max !== undefined && !whole(q.max)) throw new Error(`${w}.question.max must be a whole number above 0`);
+      if (q.half !== undefined && typeof q.half !== "boolean") throw new Error(`${w}.question.half must be true or false`);
+      if (q.required !== undefined && typeof q.required !== "boolean") throw new Error(`${w}.question.required must be true or false`);
+      if (q.options !== undefined && !strings(q.options)) throw new Error(`${w}.question.options must be a list of choices`);
+      if (hasOptions(q.kind as Kind) && !(strings(q.options) && q.options.length)) throw new Error(`${w}.question: a "${q.kind}" question needs "options", a list of choices`);
+    });
   }
   return raw as unknown as CountryFile;
 }
@@ -112,22 +121,24 @@ export function applyChanges(base: Template, ch: FormChanges, where = "the form"
 }
 
 /** "Form LC-01 · v1.0 · Nov 2026" -> "Form LC-01 · v1.0-HK · Nov 2026": the QR code's "version" says which country version made it. */
-export const countryCode = (code: string | undefined, cc: string) => code?.replace(/(v[\d.]+)(?!-[A-Z]{2})/, `$1-${cc}`);
+export const countryCode = (code: string | undefined, cc: string) => code?.replace(/(v\d+(?:\.\d+)*)(?:-[A-Z]{2})?(?![\d.])/, `$1-${cc}`);
 
-/** One form as a country has it: the changes applied, and its form code saying which country version it is. */
+/** One form as a country has it: the changes applied, and, when there are any, its form code saying which country version it is
+ *  (a form the country leaves as it is keeps the base version: it is the same form). */
 export function forCountry(base: Template, ch: FormChanges, cc: string, where?: string): { form: Template; stale: string[] } {
   const { form, stale } = applyChanges(base, ch, where);
+  if (!Object.keys(tidy(ch)).length) return { form, stale };
   const formCode = countryCode(form.formCode, cc);
-  if (form.formCode && formCode === form.formCode) stale.push(`${where ?? "the form"}: its form code has no version, so its QR code cannot say "${cc}"`);
+  if (form.formCode && !/v\d/.test(form.formCode)) stale.push(`${where ?? "the form"}: its form code has no version, so its QR code cannot say "${cc}"`);
   return { form: { ...form, formCode }, stale };
 }
 
 /** Every smart form as one country has it. */
 export function mergeCountry(base: SmartForm[], c: CountryFile): { forms: SmartForm[]; stale: string[]; menu: MenuOptions } {
   const stale: string[] = [];
-  for (const file of Object.keys(c.forms ?? {})) if (!base.some(f => f.file === file)) stale.push(`${file}: there is no such form`);
+  for (const file of Object.keys(c.forms ?? {})) if (!base.some(f => f.file === file)) stale.push(`forms[${JSON.stringify(file)}]: there is no such form`);
   const forms = base.map(f => {
-    const { form, stale: s } = forCountry(f.form, c.forms?.[f.file] ?? {}, c.country, f.file);
+    const { form, stale: s } = forCountry(f.form, c.forms?.[f.file] ?? {}, c.country, `forms[${JSON.stringify(f.file)}]`);
     stale.push(...s);
     const ids = new Set(allFields(form).map(q => q.id));
     return { ...f, form, defaults: Object.fromEntries(Object.entries(f.defaults).filter(([k]) => ids.has(k))) };

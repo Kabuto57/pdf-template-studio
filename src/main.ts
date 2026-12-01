@@ -544,6 +544,7 @@ function record() {
   const ch = keepStale(c.forms?.[file] ?? {}, base, diffForm(base, t));
   store(withChanges(c, file, ch));
   const expected = forCountry(base, ch, country, file).form;
+  t.formCode = expected.formCode; // the version follows the changes (a form with none keeps the base's); not something to undo
   if (canon(expected) === canon(t)) return;
   replace(expected);
   infoBox(`That change cannot be recorded for ${country}: a country version can hide a question, change its wording, mandatory, most characters and options, and add questions. Make other changes in Base.`);

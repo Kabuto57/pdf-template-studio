@@ -385,7 +385,7 @@ country gets it. Nothing is copied: the country's forms are worked out from the 
    (and the next deploy) get it. Until you do, the country exists only in this browser (the box says "edited here").
 4. Export, for Base or any country: **Download blank PDF** is the form on screen as its own PDF; **Main-menu PDF** is the whole smart form, with
    only that country's forms. A country's files are named with its code: `LC-Application-HK.pdf`, `Trade-Application-Forms-HK.pdf`. Base keeps its names.
-   The QR code of a country's form says so: the form code reads `v1.0-HK` (so the QR's `"version"` is `"1.0-HK"`).
+   The QR code of a form the country changed says so: the form code reads `v1.0-HK` (so the QR's `"version"` is `"1.0-HK"`). A form the country leaves as it is keeps the base version `1.0`: it is the same form.
 
 **What a country can change**, per form (named by the form file, e.g. `lc_form.py`) and question key (e.g. `applicant_name`):
 
@@ -417,18 +417,19 @@ An example `countries/HK.json` (all parts are optional except `country`):
 }
 ```
 
-`countries/SG.json` ships as the example: it has no changes (Singapore is the base today), so its forms are the base forms except that their QR version reads `1.0-SG`. No other country is invented.
+`countries/SG.json` ships as the example: it has no changes (Singapore is the base today), so its forms are exactly the base forms (QR version `1.0`). No other country is invented.
 
 Things to know:
 - **Checked when the Studio starts.** A file that is not valid (a typo like `"lable"`, a bad code) is named in a message and left out. A change to a form
   or question the base no longer has is listed under **Stale country changes** in the Review tab, ignored, and kept in the file until you remove it.
 - **Only the kinds of change above are recorded.** Moving a question, a new "mandatory when" condition, a different answer type, a section change and so on are
   undone with a message: make those in Base. A question added as the first one of a section is recorded as "after" the previous section's last question.
-- **The browser's copy wins** over the repo's file for the same country (it is the one being worked on). Commit the downloaded file, then clear it by
-  deleting the `studio-countries` entry of this site's storage if the two ever differ.
+- **The browser's copy overrides the repo's file** for the same country, until you download it, commit it, and clear the browser's copy (delete the
+  `studio-countries` entry of this site's storage). The box marks such a country "(edited here)".
 - **Base is lc-form's forms.** Edits made while Base is picked stay on the form on screen, as before; the Main-menu PDF and every country use the forms as copied from lc-form.
-- **The Fill page and the Trade Ops workbench do not know country versions yet.** The workbench finds a form by the QR's form and version (`LC-01` + `1.0`);
-  a country's `1.0-HK` needs a lookup that falls back to the base version (or the country's forms in its registry), and a country's questions need its file.
+- **The Trade Ops workbench** finds a form by the QR's form and version. A country version (`LC-01` + `1.0-HK`) that is not registered is read with the base form
+  (`LC-01@1.0`) and says so ("read with the base form (country HK version not registered)"); questions the country added are not known to it until the country's
+  form is registered (`forms/LC-01@1.0-HK.json`). **The Fill page does not know country versions yet.**
 - The code is in `src/countries/` (`merge.ts`: the merge, reading and checking a file, recording edits; `store.ts`: where the files come from), tested by
   `tests/countries.test.ts` and, in a browser, `tests/e2e/countries.e2e.test.ts`.
 

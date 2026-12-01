@@ -12,7 +12,7 @@ import type { Template } from "./form/types";
 import { LC } from "./lc";
 
 export type Source = "registry" | "this browser" | "built in";
-export interface Known { key: string; template: Template; source: Source }
+export interface Known { key: string; template: Template; source: Source; note?: string }
 
 const STORE = "ops-forms"; // localStorage: { "LC-02@1.0": template, ... }
 // ponytail: localStorage (~5 MB, about 100 forms); a server-side registry when this leaves the demo
@@ -35,9 +35,13 @@ export async function knownForms(): Promise<Known[]> {
   return [...out.values()].sort((a, b) => a.key.localeCompare(b.key));
 }
 
-/** The form a QR code names, or undefined when the workbench doesn't know that form and version. */
+/** The form a QR code names, or undefined when the workbench doesn't know that form and version.
+ *  A country version ("1.0-HK") that is not registered is read with the base version ("1.0") and says so in `note`. */
 export async function findForm(form: string, version: string): Promise<Known | undefined> {
-  return (await knownForms()).find(k => k.key === `${form}@${version}`);
+  const all = await knownForms(), hit = all.find(k => k.key === `${form}@${version}`);
+  if (hit) return hit;
+  const country = /^(.+)-([A-Z]{2})$/.exec(version), base = country && all.find(k => k.key === `${form}@${country[1]}`);
+  return base ? { ...base, note: `read with the base form (country ${country![2]} version not registered)` } : undefined;
 }
 
 /** Keeps a form in this browser. Returns its key. */
