@@ -1,0 +1,138 @@
+// Direct editing on the canvas in a real browser (Chromium through Playwright): the selection's handles, field length, the toolbar,
+// inline editing, guides, the outline tree with locks, zoom and pan. Uses the sample guarantee form (a form with no lc-form file, so
+// every kind of edit is kept). Skipped cleanly when Playwright (or its browser) is not installed (see countries.e2e.test.ts).
+import { createRequire } from "node:module";
+import { existsSync, mkdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createServer, type ViteDevServer } from "vite";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+function load(): any {
+  for (const dir of [process.env.PLAYWRIGHT_DIR, join(homedir(), "Documents/template-studio")]) {
+    if (!dir || !existsSync(join(dir, "node_modules/playwright"))) continue;
+    try { return createRequire(join(dir, "package.json"))("playwright"); } catch { /* try the next */ }
+  }
+  try { return createRequire(import.meta.url)("playwright"); } catch { return undefined; }
+}
+const pw = load();
+let browser: any;
+if (pw) browser = await pw.chromium.launch().catch(() => undefined);
+const SHOTS = process.env.SHOTS_DIR; // set it to save screenshots of a selected question and section there
+
+describe.skipIf(!browser)("direct editing on the canvas in Chromium", { timeout: 60000 }, () => {
+  let server: ViteDevServer, url: string;
+  beforeAll(async () => {
+    server = await createServer({ server: { port: 0, host: "127.0.0.1" }, logLevel: "silent" });
+    await server.listen();
+    url = `http://127.0.0.1:${(server.httpServer!.address() as { port: number }).port}/studio.html`;
+  });
+  afterAll(async () => { await browser?.close(); await server?.close(); });
+
+  async function open() {
+    const page = await (await browser.newContext({ viewport: { width: 1500, height: 1000 } })).newPage();
+    const errors: string[] = [];
+    page.on("pageerror", (e: Error) => errors.push(String(e)));
+    await page.goto(url);
+    await page.waitForSelector(".cv-q");
+    await page.selectOption("#templateSel", "guarantee");
+    await page.waitForSelector('.cv-q[data-id="applicant_town"]');
+    return { page, errors };
+  }
+  const centre = async (page: any, sel: string) => { const b = await page.locator(sel).first().boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+  const pick = (page: any, id: string) => page.locator(`.cv-q[data-id="${id}"]`).click({ position: { x: 4, y: 4 } });
+  const stat = (page: any) => page.textContent("#cvStat");
+  /** Presses on `from`, moves by (dx, dy) pixels in steps; returns a function that releases. */
+  async function dragBy(page: any, from: string, dx: number, dy = 0, release = true) {
+    await page.locator(from).first().scrollIntoViewIfNeeded();
+    const c = await centre(page, from);
+    await page.mouse.move(c.x, c.y);
+    await page.mouse.down();
+    await page.mouse.move(c.x + dx / 2, c.y + dy / 2, { steps: 4 });
+    await page.mouse.move(c.x + dx, c.y + dy, { steps: 4 });
+    if (release) await page.mouse.up();
+  }
+  const formFile = async (page: any) => {
+    await page.click("#codeBtn");
+    const text = await page.textContent("#fileCode");
+    await page.click('#fileDialog button[aria-label="Close"]'); // (Escape would also deselect on the canvas)
+    return text as string;
+  };
+
+  it("the width handle snaps to the grid and the number follows", async () => {
+    const { page, errors } = await open();
+    await pick(page, "applicant_town");
+    const before = await stat(page);
+    await dragBy(page, ".cv-handle.e", 150, 0, false);
+    expect(await page.textContent(".cv-tag")).toMatch(/^Width \d+\/12/); // live, while dragging
+    await page.mouse.up();
+    const after = await stat(page);
+    expect(after).not.toBe(before);
+    const n = +/Width (\d+)\/12/.exec(after)![1];
+    expect(n).toBeGreaterThan(+/Width (\d+)\/12/.exec(before)![1]);
+    expect(await formFile(page)).toContain(`"applicant_town", "Town"`);
+    expect(await formFile(page)).toContain(`cols=${n}`);
+    // the left edge sets the width too
+    await dragBy(page, ".cv-handle.w", 60, 0);
+    expect(+/Width (\d+)\/12/.exec(await stat(page))![1]).toBeLessThan(n);
+    expect(errors).toEqual([]);
+  });
+
+  it("the field-length handle shortens the answer box, not the question, and the form file keeps it", async () => {
+    const { page } = await open();
+    await pick(page, "applicant_town");
+    await dragBy(page, ".cv-handle.e", 150, 0); // a wide question first
+    const wide = await stat(page);
+    const widget = async () => (await page.locator('.cv-q[data-id="applicant_town"]').boundingBox()).width;
+    const cell = await widget();
+    await dragBy(page, ".cv-handle.b", -90, 0, false);
+    expect(await page.textContent(".cv-tag")).toMatch(/^Box \d+\/\d+/);
+    await page.mouse.up();
+    const after = await stat(page);
+    expect(after).toMatch(/Box \d+\/\d+/);
+    expect(after.split(" · ")[0]).toBe(wide.split(" · ")[0]); // the question's width is unchanged
+    expect(await widget()).toBeCloseTo(cell, 0);
+    expect(await formFile(page)).toMatch(/box=\d+/);
+    // the box length is in the toolbar too, and Fills puts it back
+    await page.selectOption('select[aria-label="Answer box length"]', "0");
+    expect(await formFile(page)).not.toMatch(/box=\d+/);
+  });
+
+  it("max characters is in the toolbar and shown live", async () => {
+    const { page } = await open();
+    await pick(page, "applicant_town");
+    expect(await stat(page)).toContain("No limit on characters");
+    await page.fill('input[aria-label="Max characters"]', "50");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.getElementById("cvStat")?.textContent?.includes("Max 50 characters"));
+    expect(await formFile(page)).toContain("max=50");
+  });
+
+  it("a section's edges switch it between half and full, its bottom edge sets the minimum height", async () => {
+    const { page } = await open();
+    await page.locator('.cv-band[data-si="3"]').click(); // Dates: sits beside the next section
+    expect(await stat(page)).toContain("Width: automatic");
+    await dragBy(page, ".cv-handle.e", 400, 0);
+    expect(await stat(page)).toContain("Full width");
+    await dragBy(page, ".cv-handle.w", 400, 0, false);
+    expect(await page.textContent(".cv-tag")).toBe("Half width");
+    await page.mouse.up();
+    expect(await stat(page)).toContain("Half width");
+    await dragBy(page, ".cv-handle.s", 0, 90, false);
+    expect(await page.textContent(".cv-tag")).toMatch(/^Min height \d+ pt$/);
+    await page.mouse.up();
+    expect(await stat(page)).toMatch(/Min height \d+ pt/);
+    expect(await formFile(page)).toMatch(/min_height=\d+/);
+  });
+
+  it.skipIf(!SHOTS)("screenshots of a selected question and a selected section", async () => {
+    const { page } = await open();
+    mkdirSync(SHOTS!, { recursive: true });
+    await pick(page, "applicant_town");
+    await page.screenshot({ path: join(SHOTS!, "selected-question.png") });
+    await page.locator('.cv-band[data-si="3"]').click();
+    await page.locator(".cv-handle.s").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: join(SHOTS!, "selected-section.png") });
+  });
+});

@@ -23,7 +23,8 @@ import { readFormFile } from "./read-form-file";
 import { allFields, dependents, locate, minHeightFor, moveField, removeField, renameField, rulesOf, uniqueId } from "./edit";
 import { LISTS } from "./forms";
 const LIST_NAMES: Record<string, string> = { CURRENCIES: "Currencies", COUNTRIES: "Countries", ISO_COUNTRIES: "Country codes (2 letters)" };
-import { BAND, COLUMN_GAP, H, M, PAD, SECTION_GAP, W, layout, type Laid } from "./layout";
+import { BAND, COLUMN_GAP, H, M, PAD, SECTION_GAP, W, layout, type Box, type Laid } from "./layout";
+import { SNAP, alignedWith, pickEdge, snap, targets } from "./guides";
 import { pagesSvg } from "./render";
 import { review, type Issue } from "./review";
 
@@ -288,6 +289,7 @@ function drawPages() {
     for (const s of laid!.sections.filter(s => s.page === p)) {
       const box = hit("cv-sec", s.x, s.y, s.w, s.h, { "data-si": String(s.si), title: t().sections[s.si]?.title ?? "" });
       const band = hit("cv-band", s.x, s.y + s.h - BAND, s.w, BAND, { "data-si": String(s.si), title: `Section ${s.si + 1}: drag to move` });
+      if (locked.has(`s:${t().sections[s.si]?.title ?? ""}`)) { box.classList.add("locked"); band.classList.add("locked"); }
       box.onpointerdown = e => { if (e.target === box) { e.stopPropagation(); select({ si: s.si }); } };
       band.onpointerdown = e => startDrag(e, band, { kind: "section", si: s.si }, t().sections[s.si].title, () => select({ si: s.si }));
       ov.append(box, band);
@@ -296,6 +298,7 @@ function drawPages() {
       const f = locate(t(), q.id)?.field;
       const box = hit("cv-q", q.x - 2, q.y - 1, q.w + 4, q.h + 2, { "data-id": q.id, title: `${num(q.id)} ${f?.label ?? ""}` });
       if (f && rulesOf(f).length) box.classList.add("cond");
+      if (locked.has(`q:${q.id}`)) box.classList.add("locked");
       if (cv?.changed.has(q.id)) box.append(h("span", { className: "cv-mark", title: cv.base ? "Changed in the Studio: differs from lc-form's form" : `Different from Base in ${cv.code}` }, cv.code));
       box.onpointerdown = e => {
         if (picking) { e.stopPropagation(); return pickTrigger(q.id); }
@@ -398,34 +401,115 @@ function selectionBox() {
   return box && ov ? { box, ov } : undefined;
 }
 
+type Edge = "e" | "w" | "s" | "b"; // right, left, bottom edge; "b": the right end of the answer box (its own length)
+const GRID = (cw: number, k: number) => k * cw + (k - 1) * COLUMN_GAP; // width of k grid columns of width cw
+
+// Studio-only lock (never exported): a locked question or section cannot be moved or resized here. Keyed by id / title.
+const locked = new Set<string>();
+const lockKey = (s: NonNullable<Sel>) => (s.id ? `q:${s.id}` : `s:${t().sections[s.si]?.title ?? ""}`);
+const isLocked = (s: Sel) => !!s && locked.has(lockKey(s));
+function toggleLock(s: NonNullable<Sel>) {
+  const k = lockKey(s);
+  if (!locked.delete(k)) locked.add(k);
+  drawOutline();
+  drawPages();
+}
+
+/** The answer box of the selected question (PDF points), if it has a box of its own. */
+function answerRect(id: string, page: number) {
+  const w = laid?.fields.find(x => x.name === id)?.widgets.find(x => x.page === page);
+  return w ? { x: w.rect[0], y: w.rect[1], w: w.rect[2] - w.rect[0], h: w.rect[3] - w.rect[1] } : undefined;
+}
+const hasBox = (f: Field) => f.kind === "text" || f.kind === "long" || f.kind === "date" || f.kind === "select";
+
+/** "Width 6/12 · Box 3/6 · Max 35 characters": what the selection is now, as numbers. */
+function statText(): string {
+  if (!sel) return "";
+  const s = t().sections[sel.si];
+  if (!sel.id) return `${s.width === "half" ? "Half width" : s.width === "full" ? "Full width" : "Width: automatic"} · ${s.min_height ? `Min height ${s.min_height} pt` : "Height fits its questions"}`;
+  const f = locate(t(), sel.id)?.field, row = laid?.rows.find(r => r.ids.includes(sel!.id!));
+  if (!f) return "";
+  const n = row?.cols[row.ids.indexOf(f.id)], of = row?.of ?? 12;
+  return [`Width ${n ?? "?"}/${of}`, ...(hasBox(f) ? [`Box ${f.box && n && f.box < n ? f.box : n ?? "?"}/${n ?? "?"}`] : []),
+    ...(f.kind === "text" || f.kind === "long" ? [f.max ? `Max ${f.max} characters` : "No limit on characters"] : [])].join(" · ");
+}
+
 function drawHandles() {
   document.querySelectorAll(".cv-handle, .cv-float").forEach(el => el.remove());
   const at = selectionBox();
   if (!at || picking) return;
   const { box, ov } = at;
   const f = sel!.id ? locate(t(), sel!.id)?.field : undefined;
-  const handle = (edge: "e" | "s", label: string) => {
-    const x = edge === "e" ? box.x + box.w : box.x + box.w / 2, y = edge === "e" ? box.y + box.h / 2 : box.y;
+  const free = !isLocked(sel); // a locked item shows its box but no handles
+  const handle = (edge: Edge, label: string) => {
+    const a = edge === "b" ? answerRect(sel!.id!, box.page) : undefined;
+    const x = edge === "e" ? box.x + box.w : edge === "w" ? box.x : edge === "b" ? (a?.x ?? 0) + (a?.w ?? 0) : box.x + box.w / 2;
+    const y = edge === "e" || edge === "w" ? box.y + box.h / 2 : edge === "b" ? box.y : box.y;
     const el = hit(`cv-handle ${edge}`, x, y, 0, 0, { title: label, "aria-label": label }); // sized in CSS: the same at any zoom
     el.onpointerdown = e => resize(e, el, edge);
     ov.append(el);
   };
   if (f) {
-    handle("e", "Drag to set the width (snaps to the 12-column grid)");
-    if (f.kind === "long") handle("s", "Drag to set the box's height");
-    // the small toolbar above the question
-    const bar = h("div", { className: "cv-float" },
-      h("button", { type: "button", onclick: () => startPick(f.id), title: "Click, on the page, the question this one waits on" }, "Add condition"),
-      h("button", { type: "button", "aria-pressed": String(!!f.required), onclick: () => edit(() => { if (f.required) delete f.required; else { f.required = true; delete f.requiredIf; } }) }, "Mandatory"),
-      h("button", { type: "button", onclick: duplicate, title: "Duplicate (Ctrl/Cmd+D)" }, "Duplicate"),
-      h("button", { type: "button", className: "danger", onclick: deleteSelection, title: "Delete (Delete key)" }, "Delete"));
-    Object.assign(bar.style, { left: pct(box.x, W), bottom: pct(box.y + box.h + 3, H) });
-    bar.onpointerdown = e => e.stopPropagation();
-    ov.append(bar);
-  } else {
-    if (!t().sections[sel!.si]?.signoff) handle("e", "Drag to make the section half or full width"); // signature blocks stay full width
+    if (free) {
+      handle("w", "Drag the left edge to set the question's width (snaps to the 12-column grid)");
+      handle("e", "Drag the right edge to set the question's width (snaps to the 12-column grid)");
+      if (f.kind === "long") handle("s", "Drag to set the box's height");
+      if (hasBox(f) && answerRect(f.id, box.page)) handle("b", "Drag to set how long the answer box is (the question keeps its width)");
+    }
+  } else if (free) {
+    if (!t().sections[sel!.si]?.signoff) { // signature blocks stay full width
+      handle("w", "Drag the left edge to make the section half or full width");
+      handle("e", "Drag the right edge to make the section half or full width");
+    }
     if (laid!.sections.filter(x => x.si === sel!.si).length === 1) handle("s", "Drag to make the section taller (blank space at the bottom)"); // a section split over pages has no one bottom edge
   }
+  ov.append(toolbar(box));
+}
+
+/** The small toolbar next to the selection. */
+function toolbar(box: Box) {
+  const f = sel!.id ? locate(t(), sel!.id)?.field : undefined, s = t().sections[sel!.si], free = !isLocked(sel);
+  const stat = h("span", { className: "cv-stat", id: "cvStat" }, statText());
+  const btn = (label: string, title: string, onclick: () => void, extra: Record<string, unknown> = {}) => h("button", { type: "button", title, onclick, ...extra }, label);
+  const lockBtn = btn(free ? "Lock" : "Unlock", free ? "Lock: stop it being moved or resized in the Studio (not saved in the form)" : "Unlock it", () => toggleLock(sel!), { "aria-pressed": String(!free) });
+  const num = (label: string, value: string, placeholder: string, set: (n: number) => void, extra: Record<string, string> = {}) =>
+    h("label", { className: "cv-tf" }, label, h("input", { type: "number", value, placeholder, "aria-label": label, ...extra, onchange: (e: Event) => set(parseInt((e.target as HTMLInputElement).value, 10)) }));
+  const parts: Node[] = [stat];
+  if (f) {
+    const row = laid?.rows.find(r => r.ids.includes(f.id)), of = row?.of ?? 12, n = row?.cols[row.ids.indexOf(f.id)] ?? of;
+    parts.push(
+      h("label", { className: "cv-tf" }, "Width", h("select", { "aria-label": "Width", disabled: !free, onchange: (e: Event) => { const v = parseInt((e.target as HTMLSelectElement).value, 10); edit(() => { if (v) f.cols = v; else delete f.cols; }); } },
+        h("option", { value: "0", selected: !f.cols }, "Auto"), ...Array.from({ length: of }, (_, i) => h("option", { value: String(i + 1), selected: f.cols === i + 1 }, `${i + 1} of ${of}`)))),
+      ...(hasBox(f) ? [h("label", { className: "cv-tf" }, "Box", h("select", { "aria-label": "Answer box length", disabled: !free, onchange: (e: Event) => { const v = parseInt((e.target as HTMLSelectElement).value, 10); edit(() => { if (v) f.box = v; else delete f.box; }); } },
+        h("option", { value: "0", selected: !f.box }, "Fills"), ...Array.from({ length: Math.max(0, n - 1) }, (_, i) => h("option", { value: String(i + 1), selected: f.box === i + 1 }, `${i + 1} of ${n}`))))] : []),
+      ...(f.kind === "text" || f.kind === "long" ? [num("Max characters", f.max ? String(f.max) : "", "none", v => edit(() => { if (v > 0) f.max = v; else delete f.max; }), { min: "1" })] : []),
+      btn("Condition", "Click, on the page, the question this one waits on", () => startPick(f.id)),
+      btn("Mandatory", "Mandatory: always", () => edit(() => { if (f.required) delete f.required; else { f.required = true; delete f.requiredIf; } }), { "aria-pressed": String(!!f.required) }),
+      btn("Duplicate", "Duplicate (Ctrl/Cmd+D)", duplicate), lockBtn,
+      btn("Up", "Move earlier (Alt+Up)", () => free && nudge(-1)), btn("Down", "Move later (Alt+Down)", () => free && nudge(1)),
+      btn("Delete", "Delete (Delete key)", deleteSelection, { className: "danger" }));
+  } else {
+    parts.push(
+      h("label", { className: "cv-tf" }, "Width", h("select", { "aria-label": "Section width", disabled: !free || !!s.signoff, onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; edit(() => { if (v) s.width = v as Section["width"]; else delete s.width; }); } },
+        h("option", { value: "", selected: !s.width }, "Auto"), h("option", { value: "half", selected: s.width === "half" }, "Half"), h("option", { value: "full", selected: s.width === "full" }, "Full"))),
+      num("Min height", s.min_height ? String(s.min_height) : "", "fits", v => edit(() => { const m = minHeightFor(v, contentHeight(sel!.si) ?? 0); if (m) s.min_height = m; else delete s.min_height; }), { step: "5", min: "0" }),
+      h("label", { className: "cv-tf" }, "Title", h("input", { type: "text", value: s.title, "aria-label": "Section title", onchange: (e: Event) => { const v = (e.target as HTMLInputElement).value; if (v !== s.title) renameSection(s, v); } })),
+      lockBtn,
+      btn("Up", "Move earlier (Alt+Up)", () => free && nudge(-1)), btn("Down", "Move later (Alt+Down)", () => free && nudge(1)),
+      btn("Delete", "Delete section", deleteSelection, { className: "danger" }));
+  }
+  const bar = h("div", { className: "cv-float" }, ...parts);
+  const nearTop = box.y + box.h > H - 70, right = box.x > W / 2; // below the box near the page top; anchored to the right edge on the right half
+  Object.assign(bar.style, { [right ? "right" : "left"]: pct(right ? W - box.x - box.w : box.x, W), ...(nearTop ? { top: pct(H - box.y + 3, H) } : { bottom: pct(box.y + box.h + 3, H) }) });
+  bar.onpointerdown = e => e.stopPropagation();
+  return bar;
+}
+
+/** A new title for a section (carries its lock). */
+function renameSection(s: Section, title: string) {
+  const was = `s:${s.title}`, lockedBefore = locked.delete(was);
+  edit(() => { s.title = title; });
+  if (lockedBefore) { locked.add(`s:${title}`); drawOutline(); }
 }
 
 /** A section's height with its min_height taken away (what its questions need), or undefined if it is not on the page. */
@@ -435,8 +519,8 @@ function contentHeight(si: number) {
   return layout(copy).sections.find(x => x.si === si)?.h;
 }
 
-/** Dragging a handle: a question's width in grid columns, a paragraph box's height, a section's half / full width. */
-function resize(e: PointerEvent, el: HTMLElement, edge: "e" | "s") {
+/** Dragging a handle: a question's width in grid columns, its answer box's length, a paragraph box's height, a section's half / full width and height. */
+function resize(e: PointerEvent, el: HTMLElement, edge: Edge) {
   e.preventDefault();
   e.stopPropagation();
   const at = selectionBox()!, { box, ov } = at, page = ov.parentElement!;
@@ -449,45 +533,72 @@ function resize(e: PointerEvent, el: HTMLElement, edge: "e" | "s") {
     Object.assign(ghost.style, { left: pct(x, W), top: pct(H - y - hh, H), width: pct(w, W), height: pct(hh, H) });
     tag.textContent = say;
   };
+  // what other boxes on this page line up with (the dragged question itself is left out)
+  const others = laid!.questions.filter(q => q.page === box.page && q.id !== sel!.id), secs = laid!.sections.filter(x => x.page === box.page);
+  const guide = targets(others, secs);
+  const lines = (xs: number[], ys: number[]) => showGuides(box.page, xs, ys);
 
   // the grid of the question's row: columns from the row's left edge to the section's inner right edge
   const row = f && laid!.rows.find(r => r.ids.includes(f.id));
   const sec = laid!.sections.find(x => x.si === sel!.si && x.page === box.page)!;
   const rowLeft = row ? laid!.questions.find(q => q.id === row.ids[0] && q.page === box.page)?.x ?? box.x : box.x;
   const of = row?.of ?? 12, colW = (sec.x + sec.w - PAD - rowLeft - (of - 1) * COLUMN_GAP) / of;
-  if (f && edge === "e") ov.append(...Array.from({ length: of }, (_, i) => hit("cv-col", rowLeft + i * (colW + COLUMN_GAP), sec.y, colW, sec.h, {})));
+  if (f && (edge === "e" || edge === "w")) ov.append(...Array.from({ length: of }, (_, i) => hit("cv-col", rowLeft + i * (colW + COLUMN_GAP), sec.y, colW, sec.h, {})));
   const halfW = (W - 2 * M - SECTION_GAP) / 2;
   const contentH = () => contentHeight(sel!.si) ?? box.h;
+  const cellN = row ? row.cols[row.ids.indexOf(f!.id)] : of;
+  const maxSay = f && (f.kind === "text" || f.kind === "long") ? ` · Max ${f.max ? `${f.max} characters` : "not limited"}` : "";
 
   let result: () => void = () => {};
   const x0 = e.clientX, y0 = e.clientY;
   el.setPointerCapture(e.pointerId);
   el.onpointermove = ev => {
     const dx = (ev.clientX - x0) / scale(), dy = (ev.clientY - y0) / scale();
-    if (f && edge === "e") {
-      const n = Math.max(1, Math.min(of, Math.round((box.w + dx + COLUMN_GAP) / (colW + COLUMN_GAP))));
-      place(box.x, box.y, n * colW + (n - 1) * COLUMN_GAP, box.h, `${n} of ${of} columns`);
+    if (f && (edge === "e" || edge === "w")) {
+      const sign = edge === "e" ? 1 : -1;
+      const edges = Array.from({ length: of }, (_, i) => box.x + GRID(colW, i + 1)); // where the right edge would be for 1..of columns
+      const n = pickEdge(edges, box.x + box.w + sign * dx, guide.xs) + 1;
+      place(box.x, box.y, GRID(colW, n), box.h, `Width ${n}/${of}${maxSay}`);
+      lines([box.x + GRID(colW, n)].filter(x => alignedWith(x, guide.xs) !== undefined), []);
       result = () => edit(() => { f.cols = n; });
+    } else if (f && edge === "b") {
+      const a = answerRect(f.id, box.page)!, cw = (box.w - (cellN - 1) * COLUMN_GAP) / cellN, room = box.x + box.w - a.x; // how long the box may be
+      const lens = Array.from({ length: cellN }, (_, i) => Math.min(GRID(cw, i + 1), room));
+      const m = pickEdge(lens.map(l => a.x + l), a.x + a.w + dx, guide.xs) + 1, fills = GRID(cw, m) >= room - 0.01;
+      place(a.x, a.y, lens[m - 1], a.h, `Box ${fills ? cellN : m}/${cellN}${fills ? " (fills the question)" : ""}${maxSay}`);
+      lines([a.x + lens[m - 1]].filter(x => alignedWith(x, guide.xs) !== undefined), []);
+      result = () => edit(() => { if (fills) delete f.box; else f.box = m; });
     } else if (!f && edge === "s") {
-      const wanted = Math.max(box.h + dy, BAND + 5), min = minHeightFor(wanted, contentH());
-      place(box.x, box.y + box.h - (min ?? contentH()), box.w, min ?? contentH(), min ? `${min} pt tall` : "Fits its questions");
+      const wanted = snap(Math.max(box.h + dy, BAND + 5) + box.y, guide.ys.filter(y => y < box.y), SNAP) - box.y, min = minHeightFor(wanted, contentH());
+      place(box.x, box.y + box.h - (min ?? contentH()), box.w, min ?? contentH(), min ? `Min height ${min} pt` : "Height fits its questions");
+      lines([], [box.y + box.h - (min ?? contentH())].filter(y => alignedWith(y, guide.ys) !== undefined));
       result = () => edit(() => { if (min) s.min_height = min; else delete s.min_height; });
     } else if (f && edge === "s") {
       const base = f.height || 50, hh = Math.round(Math.max(20, Math.min(600, base + dy)));
       const tall = box.h - base + hh; // the top stays; the box (and any extra room the layout gave it) grows from it
-      place(box.x, box.y + box.h - tall, box.w, tall, `${hh} pt tall`);
+      place(box.x, box.y + box.h - tall, box.w, tall, `Height ${hh} pt`);
       result = () => edit(() => { if (hh === 50) delete f.height; else f.height = hh; });
     } else {
-      const half = box.w + dx < (W - 2 * M) * 0.75;
-      place(box.x, box.y, half ? halfW : W - 2 * M, box.h, half ? "Half width" : "Full width");
+      const sign = edge === "e" ? 1 : -1, half = box.w + sign * dx < (W - 2 * M) * 0.75;
+      place(half ? box.x : M, box.y, half ? halfW : W - 2 * M, box.h, half ? "Half width" : "Full width");
+      lines(half ? [] : [M, W / 2, W - M], []);
       result = () => edit(() => { s.width = half ? "half" : "full"; if (half && s.signoff) delete s.width; });
     }
   };
   el.onpointerup = el.onpointercancel = ev => {
     el.onpointermove = el.onpointerup = el.onpointercancel = null;
     ov.querySelectorAll(".cv-ghostbox, .cv-col").forEach(x => x.remove());
+    showGuides(box.page, [], []);
     if (ev.type === "pointerup") result();
   };
+}
+
+/** Alignment lines across a page (replaces the ones showing). */
+function showGuides(pageNo: number, xs: number[], ys: number[]) {
+  document.querySelectorAll(".cv-guide").forEach(el => el.remove());
+  const ov = document.querySelector(`.cv-page[data-page="${pageNo}"] .cv-ov`);
+  for (const x of xs) ov?.append(Object.assign(h("div", { className: "cv-guide v" }), { style: `left:${pct(x, W)}` }));
+  for (const y of ys) ov?.append(Object.assign(h("div", { className: "cv-guide h" }), { style: `top:${pct(H - y, H)}` }));
 }
 
 // ---- adding a condition by clicking on the page
@@ -541,8 +652,10 @@ function startDrag(e: PointerEvent, el: HTMLElement, what: Dragged, name: string
   e.stopPropagation();
   const x0 = e.clientX, y0 = e.clientY;
   let ghost: HTMLElement | undefined, drop: Drop | number | undefined;
+  const stuck = (what.kind === "field" && locked.has(`q:${what.id}`)) || (what.kind === "section" && locked.has(`s:${t().sections[what.si]?.title ?? ""}`));
   el.setPointerCapture(e.pointerId);
   el.onpointermove = ev => {
+    if (stuck) return; // locked: a click selects, a drag does nothing
     if (!ghost && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
     ghost ??= document.body.appendChild(h("div", { className: "cv-ghost" }, name.length > 40 ? `${name.slice(0, 38)}…` : name));
     Object.assign(ghost.style, { left: `${ev.clientX + 12}px`, top: `${ev.clientY + 10}px` });

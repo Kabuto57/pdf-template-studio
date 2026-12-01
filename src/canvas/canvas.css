@@ -78,7 +78,13 @@
 .cv-btn:hover { box-shadow: 0 0 0 1.5px var(--proof); }
 /* the selection's handles, the grid while resizing, and the new size */
 .cv-handle { z-index: 6; width: 11px !important; height: 11px !important; transform: translate(-50%, -50%); background: #fff; border: 2px solid var(--proof); border-radius: 2px; touch-action: none; }
-.cv-handle.e { cursor: ew-resize; }
+.cv-handle.e, .cv-handle.w, .cv-handle.b { cursor: ew-resize; }
+.cv-handle:hover, .cv-handle:active { background: var(--proof); }
+.cv-handle.b { border-radius: 50%; background: var(--proof); transform: translate(-50%, 50%); }
+.cv-hit.sel.locked { box-shadow: 0 0 0 1.5px #888; cursor: not-allowed; }
+.cv-guide { position: absolute; z-index: 9; pointer-events: none; background: #e0245e; }
+.cv-guide.v { top: 0; bottom: 0; width: 1px; }
+.cv-guide.h { left: 0; right: 0; height: 1px; }
 .cv-handle.s { cursor: ns-resize; }
 .cv-col { background: rgba(31, 95, 214, .08); box-shadow: inset 1px 0 rgba(31, 95, 214, .35), inset -1px 0 rgba(31, 95, 214, .35); pointer-events: none; z-index: 3; }
 .cv-ghostbox { border: 1.5px dashed var(--proof); background: rgba(31, 95, 214, .1); z-index: 7; pointer-events: none; }
@@ -87,6 +93,11 @@
 .cv-float { position: absolute; z-index: 8; display: flex; gap: 1px; background: var(--slate); border-radius: 4px; padding: 2px; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); white-space: nowrap; }
 .cv-float button { min-height: 24px; padding: 0 8px; font-size: 11.5px; border: 0; border-radius: 3px; background: transparent; color: #fff; }
 .cv-float button:hover { background: #444b55; }
+.cv-stat { color: #c9d4ee; font-size: 11.5px; padding: 0 8px; align-self: center; }
+.cv-float { align-items: center; flex-wrap: wrap; max-width: 640px; white-space: normal; }
+.cv-tf { display: inline-flex; align-items: center; gap: 4px; color: #fff; font-size: 11.5px; padding: 0 4px; }
+.cv-tf input, .cv-tf select { min-height: 22px; font-size: 11.5px; width: 74px; color: #111; background: #fff; padding: 0 4px; border-radius: 3px; border: 0; }
+.cv-tf input[type="text"] { width: 120px; }
 .cv-float button[aria-pressed="true"] { background: var(--brand); }
 .cv-float .danger:hover { background: #8b1020; }
 /* the pop-up that adds a condition */
