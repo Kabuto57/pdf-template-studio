@@ -29,3 +29,12 @@ it("ops.ts uses all three (a guard against unwiring them)", async () => {
   expect(ops).toMatch(/qrNotice: skippedNotice\(found\)/);
   expect(ops).toMatch(/qrNotes\(current!\)/);
 });
+
+it("a country version read with the base form says so (the issue line the workbench shows)", async () => {
+  const { findForm } = await import("../src/form-registry");
+  globalThis.localStorage = { getItem: () => null, setItem: () => undefined } as unknown as Storage;
+  const known = await findForm("LC-01", "1.0-HK");
+  expect(qrNotes({ qr: { note: known?.note } })).toEqual(["read with the base form (country HK version not registered)"]);
+  expect(qrNotes({ qrNotice: "n", qr: { note: known?.note } })).toEqual(["n", "read with the base form (country HK version not registered)"]);
+  expect(qrNotes({ qr: {} })).toEqual([]);
+});

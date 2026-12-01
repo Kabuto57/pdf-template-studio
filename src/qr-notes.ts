@@ -9,6 +9,7 @@ export const refusalText = (e: { kind: "codes" | "pages" | "render"; message: st
 export const skippedNotice = (found: { skipped?: number } | undefined) =>
   found?.skipped ? `${found.skipped} page(s) were too large to read.` : undefined;
 
-/** The issue lines for the operator: why the cross-check did not run, and the notice. */
-export const qrNotes = (o: { qrSkipped?: string; qrNotice?: string }) =>
-  [o.qrSkipped && `the QR code cross-check was skipped: ${o.qrSkipped}`, o.qrNotice].filter((m): m is string => !!m);
+/** The issue lines for the operator: why the cross-check did not run, the notice, and (a country version read with the base form,
+ *  form-registry.ts findForm) which form was used. */
+export const qrNotes = (o: { qrSkipped?: string; qrNotice?: string; qr?: { note?: string } }) =>
+  [o.qrSkipped && `the QR code cross-check was skipped: ${o.qrSkipped}`, o.qrNotice, o.qr?.note].filter((m): m is string => !!m);

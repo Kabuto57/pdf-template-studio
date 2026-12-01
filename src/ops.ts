@@ -311,7 +311,6 @@ function render() {
     issues.push({ id: m.id, msg: qr!.printed ? `the QR code says "${m.qr}", but it is not on the printed pages` : `the QR code says "${m.qr || "(blank)"}", the form says "${m.pdf || "(blank)"}": the code is out of date` });
   for (const msg of qrNotes(current!)) issues.push({ id: "QR code", msg });
   if (qr?.unknown) issues.push({ id: "QR code", msg: `form ${qr.payload.form} version ${qr.payload.version} is not known here, so the answers are shown as they are, without questions or checks. Add its blank PDF under Forms.` });
-  if (qr?.note) issues.push({ id: "QR code", msg: qr.note });
   if (qr && !qr.payload.complete) issues.push({ id: "QR code", msg: "the form was not complete when the code was generated" });
   if (qr?.printed) for (const id of qr.payload.truncated ?? []) issues.push({ id, msg: "shortened in the QR code to fit; ask the customer for the full text" });
   const label = (id: string) => rows.find(r => r.id === id)?.label ?? id;

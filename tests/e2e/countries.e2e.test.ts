@@ -52,9 +52,17 @@ describe.skipIf(!browser)("the Studio's country versions in Chromium", () => {
     await page.fill("#cvLabel", "Applicant company name (HK)");
     expect(await mark("applicant_name").textContent()).toBe("HK");
 
+    // the form code (and so the QR code's version) follows the changes: v1.0-HK once the country changes the form, v1.0 again at Back to base
+    const formCode = async () => { await page.evaluate("document.activeElement?.blur()"); await page.keyboard.press("Escape"); return page.inputValue('label:has-text("Form code") input'); };
+    expect(await formCode()).toContain("v1.0-HK");
+    expect(await page.locator("#notice").isHidden()).toBe(true); // the new version is not reported as an edit that could not be recorded
+    await pick("applicant_name");
+
     // Back to base: the marker and the wording go
     await page.click("button:text('Back to base')");
     expect(await mark("applicant_name").count()).toBe(0);
+    expect(await formCode()).toMatch(/v1\.0 /);
+    await pick("applicant_name");
     await pick("applicant_name");
     expect(await page.inputValue("#cvLabel")).toBe("Applicant name");
 
