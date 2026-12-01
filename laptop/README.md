@@ -30,7 +30,7 @@ PDFs you download from it are made on your laptop, so the download works.
    py unpack.py --run
    ```
 
-   It checks every part, writes the project into `C:\studio-setup\pdf-template-studio`, installs what it needs (`npm ci`), builds it (`npm run build`), and starts the Studio. This takes a few minutes the first time.
+   It checks every part, writes the project into `C:\studio-setup\pdf-template-studio`, installs what it needs (`npm ci`), builds it (`npm run build`), and starts the Studio. This takes a few minutes the first time. Just before the Studio starts it prints `Checksum of all parts: ...` again: compare it with the value in step 3. If it differs, press Ctrl+C and copy the parts again. (To check first and install later, run `py unpack.py` alone: it prints the checksum right away; then run `py unpack.py --update --run`.)
 5. Open **http://localhost:8080/studio.html** in your browser. Leave the Command Prompt window open while you use it (Ctrl+C in it stops the Studio).
 
 If `py unpack.py` stops with a message starting **STOP**, nothing was written. The message names the part that was damaged while copying (for example `studio-part-2.txt is damaged`). Copy just that part again and re-run the same command.
@@ -55,7 +55,14 @@ cd /d C:\studio-setup
 py unpack.py --update --run
 ```
 
-`--update` only works on a folder that an earlier `unpack.py` made (it contains a small file called `.pts-studio`, and a `package.json` named `pdf-template-studio`). On any other folder it stops and changes nothing, so it cannot delete your own files by mistake. If you made the folder with an older copy of `unpack.py`, create an empty file named `.pts-studio` in it, or unpack into a new folder instead.
+`--update` only works on a folder that an earlier `unpack.py` made (it contains a small file called `.pts-studio`, and a `package.json` named `pdf-template-studio`). On any other folder it stops and changes nothing, so it cannot delete your own files by mistake. If you made the folder with an older copy of `unpack.py`, the simplest fix is to unpack into a new folder instead (for example `py unpack.py --out C:\studio-setup\studio-new`) and use that one from now on. Or, to keep the old folder, create the empty marker file with these exact commands (do **not** use Notepad for this: it would save `.pts-studio.txt`, which does not count):
+
+```
+cd /d C:\studio-setup\pdf-template-studio
+type nul > .pts-studio
+```
+
+Then run `py unpack.py --update --run` as above.
 
 On such a folder `--update` replaces the project files and **removes project files that the new version no longer has** (it lists each one it removed). It only removes files inside the project's own folders (`src`, `public`, `countries`, `forms`, `fill`, `trade-ops`, `pdfbuild`) and the top-level config and page files (`package.json`, `package-lock.json`, `vite.config.ts`, `tsconfig.json`, `*.html`). `node_modules`, `dist`, `public/standard_fonts` (made by the build), shortcuts/links and any other file you put there are left alone. Your downloaded PDFs are elsewhere and are not touched.
 

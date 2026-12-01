@@ -339,7 +339,8 @@ def main(argv=None):
         if subprocess.call([npm] + st, cwd=str(out)) != 0:
             print("STOP: 'npm %s' failed (see above)." % " ".join(st), file=sys.stderr)
             return 1
-    print("\nOpen http://localhost:8080/studio.html  (press Ctrl+C to stop)")
+    print("\nChecksum of all parts: %s  (compare with the README)" % overall.hexdigest())  # again, because npm's output scrolled the first one away
+    print("Open http://localhost:8080/studio.html  (press Ctrl+C to stop)")
     return subprocess.call([sys.executable] + serve, cwd=str(out))
 
 

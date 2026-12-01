@@ -369,7 +369,8 @@ describe("laptop bundle", () => {
     const bad = [...body1]; bad[1] = bad[1].slice(0, 3) + "!" + bad[1].slice(3);
     fails("base64 validate", unpack(folder([forge(bad)])), "a.txt .* is damaged");
     // paths that differ only by case clash on Windows
-    fails("case-insensitive duplicate", unpack(folder(gen.buildParts([hello("src/A.txt"), hello("src/a.txt")]))), "not a safe relative path");
+    fails("case-insensitive duplicate", unpack(folder(gen.buildParts([hello("src/A.ts"), hello("src/a.ts")]))), "not a safe relative path");
+    fails("case-insensitive duplicate, other order", unpack(folder([forge([...bodyOf([hello("src/a.ts")]).slice(0, -1), ...bodyOf([hello("src/A.ts")])])])), "not a safe relative path");
     fails("totals disagree", unpack(folder([forge(body1.slice(0, 1), 1, 2), forge(body1.slice(1), 2, 3)])), "different copies");
     fails("no parts", unpack(folder([])), "No studio-part-1.txt");
     const d = folder([]); writeFileSync(join(d, "studio-part-1.txt"), Buffer.from([0x80, 0x81]));
@@ -420,6 +421,7 @@ describe("laptop bundle", () => {
     expect(r.code).toBe(0);
     const calls = r.stdout.match(/SEEN (.*)/)![1];
     expect(calls).toContain("['ci']");
+    expect(r.stdout.match(/Checksum of all parts: [0-9a-f]{64}/g)).toHaveLength(2); // again before the server starts: npm's output scrolled the first away
     expect(calls).toContain("['run', 'build']");
     expect(calls).toContain("'-I', '-m', 'http.server', '8080', '--bind', '127.0.0.1'");
   });
@@ -434,6 +436,17 @@ describe("laptop bundle", () => {
       expect(r.err, where).toContain("Refusing to run it");
       expect(r.stdout, where).toContain("SEEN []");
     }
+  });
+
+  it.skipIf(!PY)("--run refuses an npm that is in the current folder, when nothing else (unpack folder, project folder) explains it", () => {
+    const d = folder(gen.buildParts([hello()]));
+    const elsewhere = tmp(); // where npm.cmd sits, and where the command is started from
+    const setup = ["import os", `os.chdir(${JSON.stringify(elsewhere)})`, `unpack.shutil.which = lambda n: ${JSON.stringify(join(elsewhere, "npm.cmd"))}`,
+      "unpack.subprocess.call = lambda cmd, cwd=None: seen.append(cmd) or 0"].join(NL);
+    const r = unpackWith(d, setup, "--run");
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("Refusing to run it");
+    expect(r.stdout).toContain("SEEN []");
   });
 
   it.skipIf(!PY)("unpack.py prints the one checksum over all parts that the generator puts in the README", () => {
