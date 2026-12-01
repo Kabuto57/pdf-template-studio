@@ -11,10 +11,17 @@
 //                                          "options": "ISO_COUNTRIES" } },
 //         "add":    [ { "after": "applicant_name", "question": { "id": "tax_id", "label": "Tax ID", "kind": "text", "max": 20 } } ] } } }
 //
-// Everything except "country" is optional. Merge order inside a form: change, add, hide.
+// Layout is recorded too: a question's "cols" (width out of 12), "box" (answer box length in columns) and "height" (paragraph box, points),
+// each null to go back to automatic; "sections" by title (the second section of the same title is "Title #2"): "width" ("auto", "half",
+// "full") and "min_height" (points, null: fit the questions); and "move": questions moved, each { "id", "after": id } (just after that
+// question, wherever it is) or { "id", "section": title } (at the start of that section).
+//     "sections": { "Dates": { "width": "half", "min_height": 150 } },
+//     "move":     [ { "id": "applicant_email", "after": "applicant_name" } ]
+// Everything except "country" is optional. Merge order inside a form: change, sections, move, add, hide.
 import { allFields, locate, removeField } from "../canvas/edit";
 import { LISTS, type SmartForm } from "../canvas/forms";
 import { KINDS, hasOptions, type Field, type Kind, type Template } from "../pdf";
+import { PAGE_ROOM } from "../canvas/layout";
 import { MENU } from "../smartform/acrobat-js";
 import type { MenuOptions } from "../smartform/menu-pdf";
 
@@ -23,9 +30,14 @@ export interface QuestionChange {
   required?: boolean;
   max?: number | null;            // null: no limit
   options?: string | string[];    // a named list (CURRENCIES, COUNTRIES, ISO_COUNTRIES) or the choices themselves
+  cols?: number | null;           // width out of 12 columns; null: automatic
+  box?: number | null;            // the answer box's length in columns (text, paragraph, date, list); null: the whole question
+  height?: number | null;         // a paragraph box's height in points; null: the default
 }
+export interface SectionChange { width?: "auto" | "half" | "full"; min_height?: number | null }
+export interface Move { id: string; after?: string; section?: string }  // just after a question, or at the start of a section (by its key)
 export interface AddedQuestion { after?: string; question: Field }  // no "after": at the start of the form
-export interface FormChanges { hide?: string[]; change?: Record<string, QuestionChange>; add?: AddedQuestion[] }
+export interface FormChanges { hide?: string[]; change?: Record<string, QuestionChange>; add?: AddedQuestion[]; sections?: Record<string, SectionChange>; move?: Move[] }
 export interface CountryFile {
   country: string;                // ISO 3166-1 alpha-2, e.g. "HK"
   name?: string;
@@ -58,18 +70,36 @@ export function readCountry(raw: unknown, base = false): CountryFile {
   for (const [file, ch] of Object.entries(raw.forms ?? {})) {
     const at = `forms[${JSON.stringify(file)}]`;
     if (!obj(ch)) throw new Error(`${at} must be { "hide": ..., "change": ..., "add": ... }`);
-    only(at, ch, ["hide", "change", "add"]);
+    only(at, ch, ["hide", "change", "add", "sections", "move"]);
     if (ch.hide !== undefined && !strings(ch.hide)) throw new Error(`${at}.hide must be a list of question keys`);
     if (ch.change !== undefined && !obj(ch.change)) throw new Error(`${at}.change must be an object keyed by question`);
     for (const [id, c] of Object.entries(ch.change ?? {})) {
       const w = `${at}.change[${JSON.stringify(id)}]`;
       if (!obj(c)) throw new Error(`${w} must be an object`);
-      only(w, c, ["label", "required", "max", "options"]);
+      only(w, c, ["label", "required", "max", "options", "cols", "box", "height"]);
+      for (const [k, lo, hi] of [["cols", 1, 12], ["box", 1, 12], ["height", 20, 600]] as const)
+        if (c[k] !== undefined && c[k] !== null && !(Number.isInteger(c[k]) && (c[k] as number) >= lo && (c[k] as number) <= hi)) throw new Error(`${w}.${k} must be a whole number from ${lo} to ${hi}, or null`);
       if (c.label !== undefined && typeof c.label !== "string") throw new Error(`${w}.label must be text`);
       if (c.required !== undefined && typeof c.required !== "boolean") throw new Error(`${w}.required must be true or false`);
       if (c.max !== undefined && c.max !== null && !whole(c.max)) throw new Error(`${w}.max must be a whole number above 0, or null`);
       if (c.options !== undefined && typeof c.options !== "string" && !strings(c.options)) throw new Error(`${w}.options must be a list name or a list of choices`);
     }
+    if (ch.sections !== undefined && !obj(ch.sections)) throw new Error(`${at}.sections must be an object keyed by section title`);
+    for (const [key, c] of Object.entries(ch.sections ?? {})) {
+      const w = `${at}.sections[${JSON.stringify(key)}]`;
+      if (!obj(c)) throw new Error(`${w} must be an object`);
+      only(w, c, ["width", "min_height"]);
+      if (c.width !== undefined && !["auto", "half", "full"].includes(c.width as string)) throw new Error(`${w}.width must be "auto", "half" or "full"`);
+      if (c.min_height !== undefined && c.min_height !== null && !(typeof c.min_height === "number" && c.min_height > 0 && c.min_height <= PAGE_ROOM)) throw new Error(`${w}.min_height must be a number of points above 0 and at most a page (${Math.floor(PAGE_ROOM)}), or null`);
+    }
+    if (ch.move !== undefined && !Array.isArray(ch.move)) throw new Error(`${at}.move must be a list`);
+    ((ch.move ?? []) as unknown[]).forEach((m, n) => {
+      const w = `${at}.move[${n}]`;
+      if (!obj(m)) throw new Error(`${w} must be { "id": ..., "after": ... } or { "id": ..., "section": ... }`);
+      only(w, m, ["id", "after", "section"]);
+      if (typeof m.id !== "string" || !m.id) throw new Error(`${w}.id must be a question key`);
+      if ((m.after === undefined) === (m.section === undefined) || (m.after ?? m.section) === undefined || typeof (m.after ?? m.section) !== "string") throw new Error(`${w} needs exactly one of "after" (a question key) or "section" (a section title)`);
+    });
     if (ch.add !== undefined && !Array.isArray(ch.add)) throw new Error(`${at}.add must be a list`);
     ((ch.add ?? []) as unknown[]).forEach((a, n) => {
       const w = `${at}.add[${n}]`;
@@ -107,6 +137,32 @@ export function applyChanges(base: Template, ch: FormChanges, where = "the form"
       const o = typeof c.options === "string" ? listNamed(c.options) : c.options;
       if (o) f.options = [...o]; else stale.push(`${where}: "${id}" uses the list "${c.options as string}", which does not exist`);
     }
+    for (const k of ["cols", "box", "height"] as const) {
+      if (c[k] === undefined) continue;
+      if (k === "box" && !hasBoxKind(f.kind)) { stale.push(`${where}: "${id}" cannot have an answer box length (only text, paragraph, date and list questions)`); continue; }
+      if (k === "height" && f.kind !== "long") { stale.push(`${where}: "${id}" cannot have a height (only paragraph boxes)`); continue; }
+      if (c[k] === null) delete f[k]; else f[k] = c[k];
+    }
+  }
+  const keys = sectionKeys(form);
+  for (const [key, c] of Object.entries(ch.sections ?? {})) {
+    const s = form.sections[keys.get(key) ?? -1];
+    if (!s) { stale.push(`${where}: the section "${key}" is changed, but the form has no such section`); continue; }
+    if (c.width !== undefined) {
+      if (c.width === "auto") delete s.width;
+      else if (c.width === "half" && s.signoff) stale.push(`${where}: the section "${key}" is a signature block and stays full width`);
+      else s.width = c.width;
+    }
+    if (c.min_height !== undefined) { if (c.min_height === null) delete s.min_height; else s.min_height = c.min_height; }
+  }
+  for (const m of ch.move ?? []) {
+    const at = locate(form, m.id), anchor = m.after === undefined ? undefined : locate(form, m.after), to = m.section === undefined ? undefined : keys.get(m.section);
+    if (!at) { stale.push(`${where}: "${m.id}" is moved, but the form has no such question`); continue; }
+    if (m.after !== undefined && (!anchor || m.after === m.id)) { stale.push(`${where}: "${m.id}" is moved after "${m.after}", but the form has no such question`); continue; }
+    if (m.section !== undefined && to === undefined) { stale.push(`${where}: "${m.id}" is moved to the section "${m.section}", but the form has no such section`); continue; }
+    form.sections[at.si].fields.splice(at.qi, 1);
+    if (anchor) { const a = locate(form, m.after!)!; form.sections[a.si].fields.splice(a.qi + 1, 0, at.field); }
+    else form.sections[to!].fields.unshift(at.field);
   }
   for (const a of ch.add ?? []) {
     const id = a.question.id;
@@ -121,6 +177,15 @@ export function applyChanges(base: Template, ch: FormChanges, where = "the form"
   }
   return { form, stale };
 }
+
+const hasBoxKind = (k: Kind) => k === "text" || k === "long" || k === "date" || k === "select";
+/** A section's key in a country file: its title, and "Title #2" for the second section of that title, and so on. */
+export function sectionKeys(t: Template): Map<string, number> {
+  const seen = new Map<string, number>(), out = new Map<string, number>();
+  t.sections.forEach((s, i) => { const n = (seen.get(s.title) ?? 0) + 1; seen.set(s.title, n); const key = n > 1 ? `${s.title} #${n}` : s.title; if (!out.has(key)) out.set(key, i); });
+  return out;
+}
+export const sectionKey = (t: Template, si: number) => [...sectionKeys(t)].find(([, i]) => i === si)?.[0];
 
 /** "Form LC-01 · v1.0 · Nov 2026" -> "Form LC-01 · v1.0-HK · Nov 2026": the QR code's "version" says which country version made it. */
 export const countryCode = (code: string | undefined, cc: string) => code?.replace(/(v\d+(?:\.\d+)*)(?:-[A-Z]{2})?(?![\d.])/, `$1-${cc}`);
@@ -183,7 +248,29 @@ export function diffForm(base: Template, edited: Template): FormChanges {
     if (mandatory(f) !== mandatory(b) && mandatory(f) !== "when") c.required = mandatory(f) === "always"; // a new condition cannot be recorded
     if (f.max !== b.max) c.max = f.max ?? null;
     if (JSON.stringify(f.options) !== JSON.stringify(b.options) && f.options) c.options = listNameOf(f.options) ?? [...f.options];
+    for (const k of ["cols", "box", "height"] as const) if (f[k] !== b[k]) c[k] = f[k] ?? null;
     if (Object.keys(c).length) (out.change ??= {})[id] = c;
+  }
+  const baseNow = applyChanges(base, { hide }).form;
+  if (edited.sections.length === baseNow.sections.length) { // sections: width and height by the base's keys (a title, a country cannot change, so it must match)
+    baseNow.sections.forEach((b, si) => {
+      const s = edited.sections[si], key = sectionKey(baseNow, si)!, c: SectionChange = {};
+      if (s.width !== b.width) c.width = s.width ?? "auto";
+      if (s.min_height !== b.min_height) c.min_height = s.min_height ?? null;
+      if (Object.keys(c).length) (out.sections ??= {})[key] = c;
+    });
+    // questions moved: walk the edited order of the base's questions, moving each to its place in a copy of the base
+    const sim = baseNow.sections.map(s => s.fields.map(f => f.id));
+    edited.sections.forEach((s, si) => {
+      const ids = s.fields.filter(f => was.has(f.id)).map(f => f.id);
+      ids.forEach((id, qi) => {
+        if (sim[si][qi] === id) return;
+        const from = sim.findIndex(l => l.includes(id));
+        sim[from].splice(sim[from].indexOf(id), 1);
+        sim[si].splice(qi, 0, id);
+        (out.move ??= []).push(qi ? { id, after: ids[qi - 1] } : { id, section: sectionKey(baseNow, si)! });
+      });
+    });
   }
   edited.sections.forEach((s, si) => s.fields.forEach((q, qi) => {
     if (was.has(q.id)) return;
@@ -198,7 +285,10 @@ export function keepStale(prev: FormChanges, base: Template, next: FormChanges):
   const has = new Set(allFields(base).map(f => f.id));
   const hide = [...(next.hide ?? []), ...(prev.hide ?? []).filter(id => !has.has(id))];
   const change = { ...Object.fromEntries(Object.entries(prev.change ?? {}).filter(([id]) => !has.has(id))), ...next.change };
-  return tidy({ ...next, hide, change });
+  const keys = sectionKeys(base), ids = (m: Move) => [m.id, m.after].filter((x): x is string => !!x);
+  const sections = { ...Object.fromEntries(Object.entries(prev.sections ?? {}).filter(([k]) => !keys.has(k))), ...next.sections };
+  const move = [...(prev.move ?? []).filter(m => ids(m).some(x => !has.has(x)) || (m.section !== undefined && !keys.has(m.section))), ...(next.move ?? [])];
+  return tidy({ ...next, hide, change, sections, move });
 }
 
 /** The country file with one form's changes replaced (a form with none is left out, and a file with no forms has no "forms"). */
@@ -210,9 +300,13 @@ export function withChanges(c: CountryFile, file: string, ch: FormChanges): Coun
 
 /** Back to base for one question: its changes, its hiding, or its adding are dropped. */
 export function revertQuestion(ch: FormChanges, id: string): FormChanges {
-  const out: FormChanges = { ...ch, hide: ch.hide?.filter(x => x !== id), add: ch.add?.filter(a => a.question.id !== id) };
+  const out: FormChanges = { ...ch, hide: ch.hide?.filter(x => x !== id), add: ch.add?.filter(a => a.question.id !== id), move: ch.move?.filter(m => m.id !== id) };
   if (ch.change) out.change = Object.fromEntries(Object.entries(ch.change).filter(([k]) => k !== id));
   return tidy(out);
+}
+/** Back to base for one section (its width and minimum height). */
+export function revertSection(ch: FormChanges, key: string): FormChanges {
+  return tidy({ ...ch, sections: Object.fromEntries(Object.entries(ch.sections ?? {}).filter(([k]) => k !== key)) });
 }
 /** The same changes without empty parts, so a file holds only what differs. */
 export function tidy(ch: FormChanges): FormChanges {
@@ -220,6 +314,8 @@ export function tidy(ch: FormChanges): FormChanges {
   if (ch.hide?.length) out.hide = ch.hide;
   if (ch.change && Object.keys(ch.change).length) out.change = ch.change;
   if (ch.add?.length) out.add = ch.add;
+  if (ch.sections && Object.keys(ch.sections).length) out.sections = ch.sections;
+  if (ch.move?.length) out.move = ch.move;
   return out;
 }
 
@@ -227,7 +323,7 @@ export function tidy(ch: FormChanges): FormChanges {
 export const canon = (x: unknown): string => JSON.stringify(x, (_, v) => (obj(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
 
 /** The questions a country changed or added in one form (they get a marker), and those it hid. */
-export const changedIds = (ch: FormChanges = {}) => new Set([...Object.keys(ch.change ?? {}), ...(ch.add ?? []).map(a => a.question.id)]);
+export const changedIds = (ch: FormChanges = {}) => new Set([...Object.keys(ch.change ?? {}), ...(ch.add ?? []).map(a => a.question.id), ...(ch.move ?? []).map(m => m.id)]);
 
 /** The PDF's file name for a country: LC-Application.pdf -> LC-Application-HK.pdf. */
 export const nameFor = (name: string, cc: string) => (cc ? name.replace(/(\.pdf)?$/i, `-${cc}.pdf`) : name);

@@ -5,7 +5,7 @@ import { LISTS, SMART_FORMS, type SmartForm } from "../src/canvas/forms";
 import { formKey } from "../src/form/acrobat-script";
 import { allFields } from "../src/canvas/edit";
 import { writePdf } from "../src/canvas/write-pdf";
-import { applyChanges, canon, countryCode, mergeVersion, diffForm, keepStale, mergeCountry, nameFor, readCountry, revertQuestion, withChanges, type CountryFile, type FormChanges } from "../src/countries/merge";
+import { applyChanges, canon, countryCode, mergeVersion, diffForm, keepStale, mergeCountry, nameFor, readCountry, revertQuestion, revertSection, sectionKeys, withChanges, type CountryFile, type FormChanges } from "../src/countries/merge";
 import { baseChanges, baseEditedHere, baseText, publishedCountries, saveBase } from "../src/countries/store";
 import { buildFormPdf } from "../src/smartform/form-pdf";
 import { buildMenuPdf, mainMenu } from "../src/smartform/menu-pdf";
@@ -120,6 +120,97 @@ describe("recording edits as a country's changes", () => {
     expect(revertQuestion(ch, "a")).toEqual({ hide: ["b", "d"], change: { c: { max: 3 } }, add: ch.add });
     expect(revertQuestion(ch, "n")).toEqual({ hide: ["b", "d"], change: ch.change });
     expect(revertQuestion({ change: { a: { label: "x" } } }, "a")).toEqual({});
+  });
+});
+
+describe("layout changes in a country file: widths, answer box, height, sections, moves", () => {
+  const withLong = (): Template => { const t = base(); t.sections[1].fields.push(q("e", "E", { kind: "long" })); t.sections.push({ title: "Two", fields: [q("f", "F")] }); return t; }; // two sections called "Two"
+  it("names the second section of a title 'Title #2'", () => {
+    expect([...sectionKeys(withLong())]).toEqual([["One", 0], ["Two", 1], ["Two #2", 2]]);
+  });
+  it("every kind round-trips: diff, then merge, gives the edited form back", () => {
+    const edited = withLong();
+    field(edited, "a").cols = 4; field(edited, "a").box = 2; field(edited, "e").height = 90;
+    edited.sections[0].width = "half"; edited.sections[2].min_height = 120;
+    edited.sections[1].fields.unshift(...edited.sections[0].fields.splice(2, 1)); // c moves to the start of Two
+    edited.sections[0].fields.push(...edited.sections[1].fields.splice(2, 1));    // d goes to the end of One
+    const ch = diffForm(withLong(), edited);
+    expect(ch.change).toEqual({ a: { cols: 4, box: 2 }, e: { height: 90 } });
+    expect(ch.sections).toEqual({ One: { width: "half" }, "Two #2": { min_height: 120 } });
+    expect(ch.move?.length).toBeGreaterThan(0);
+    const back = applyChanges(withLong(), ch);
+    expect(back.stale).toEqual([]);
+    expect(canon(back.form)).toBe(canon(edited));
+    // a file written and read back holds the same changes
+    expect(readCountry({ country: "HK", forms: { "x.py": ch } }).forms!["x.py"]).toEqual(ch);
+  });
+  it("null (and 'auto') go back to automatic; a change back to the base records nothing", () => {
+    const b = withLong(); field(b, "a").cols = 6; b.sections[0].width = "full"; b.sections[1].min_height = 100;
+    const { form } = applyChanges(b, { change: { a: { cols: null } }, sections: { One: { width: "auto" }, Two: { min_height: null } } });
+    expect(field(form, "a").cols).toBeUndefined(); expect(form.sections[0].width).toBeUndefined(); expect(form.sections[1].min_height).toBeUndefined();
+    expect(diffForm(b, structuredClone(b))).toEqual({});
+  });
+  it("moves a question after another in a different section, or to the start of a section", () => {
+    const { form, stale } = applyChanges(withLong(), { move: [{ id: "a", after: "d" }, { id: "e", section: "One" }] });
+    expect(stale).toEqual([]);
+    expect(form.sections.map(s => s.fields.map(f => f.id))).toEqual([["e", "b", "c"], ["d", "a"], ["f"]]);
+  });
+  it("reports stale ids and titles without failing, and ignores what cannot apply", () => {
+    const t = withLong(); t.sections[0].fields.push(q("k", "K", { kind: "check" }));
+    const { form, stale } = applyChanges(t, {
+      change: { nope: { cols: 3 }, k: { box: 2 }, a: { height: 80 } }, sections: { Gone: { width: "half" }, "Two #3": { min_height: 50 } },
+      move: [{ id: "zz", after: "a" }, { id: "a", after: "zz" }, { id: "a", section: "Gone" }],
+    });
+    expect(stale.map(m => m.replace(/^.*?: /, ""))).toEqual([
+      '"nope" is changed, but the form has no such question',
+      '"k" cannot have an answer box length (only text, paragraph, date and list questions)',
+      '"a" cannot have a height (only paragraph boxes)',
+      'the section "Gone" is changed, but the form has no such section',
+      'the section "Two #3" is changed, but the form has no such section',
+      '"zz" is moved, but the form has no such question',
+      '"a" is moved after "zz", but the form has no such question',
+      '"a" is moved to the section "Gone", but the form has no such section',
+    ]);
+    expect(ids(form)).toEqual(ids(t));
+  });
+  it("a signature block stays full width", () => {
+    const b = base(); b.sections[1].signoff = true;
+    const r = applyChanges(b, { sections: { Two: { width: "half" } } });
+    expect(r.form.sections[1].width).toBeUndefined(); expect(r.stale).toHaveLength(1);
+  });
+  it("the country's change wins over Base's on the same question; Base's flows through where the country is silent", () => {
+    const lc = [{ file: "x.py", form: withLong(), defaults: {}, pdfName: null } as SmartForm];
+    const baseFile: CountryFile = { country: "", forms: { "x.py": { change: { a: { cols: 4, box: 1 } }, sections: { One: { width: "half" } }, move: [{ id: "d", after: "a" }] } } };
+    const hk: CountryFile = { country: "HK", forms: { "x.py": { change: { a: { cols: 8 } }, sections: { One: { width: "full" } } } } };
+    const inBase = mergeVersion(lc, baseFile).forms[0].form, inHk = mergeVersion(lc, baseFile, hk).forms[0].form;
+    expect([field(inBase, "a").cols, field(inBase, "a").box, inBase.sections[0].width, inBase.sections[0].fields.map(f => f.id)]).toEqual([4, 1, "half", ["a", "d", "b", "c"]]);
+    expect([field(inHk, "a").cols, field(inHk, "a").box, inHk.sections[0].width, inHk.sections[0].fields.map(f => f.id)]).toEqual([8, 1, "full", ["a", "d", "b", "c"]]);
+  });
+  it("a layout-only change counts as a change: the QR version names the country", () => {
+    const edited = base(); field(edited, "a").cols = 5;
+    const ch = diffForm(base(), edited);
+    expect(applyChanges(base(), ch).form.formCode).toBe("Form T-01 · v1.0 · Nov 2026");
+    expect(mergeCountry([{ file: "x.py", form: base(), defaults: {}, pdfName: null } as SmartForm], { country: "HK", forms: { "x.py": ch } }).forms[0].form.formCode).toContain("v1.0-HK");
+  });
+  it("a new diff keeps stale sections and moves, and Back to base drops one section or one question's move", () => {
+    const prev: FormChanges = { sections: { Gone: { width: "half" }, One: { width: "half" } }, move: [{ id: "zz", after: "a" }, { id: "d", after: "a" }] };
+    const kept = keepStale(prev, base(), { sections: { One: { min_height: 90 } } });
+    expect(kept.sections).toEqual({ Gone: { width: "half" }, One: { min_height: 90 } });
+    expect(kept.move).toEqual([{ id: "zz", after: "a" }]);
+    expect(revertSection({ sections: { One: { width: "half" }, Two: { min_height: 5 } } }, "One")).toEqual({ sections: { Two: { min_height: 5 } } });
+    expect(revertQuestion({ move: [{ id: "d", after: "a" }, { id: "b", after: "a" }] }, "d")).toEqual({ move: [{ id: "b", after: "a" }] });
+  });
+  it("the file reader says what is wrong", () => {
+    const bad = (forms: unknown) => () => readCountry({ country: "HK", forms: { "x.py": forms } });
+    expect(bad({ change: { a: { cols: 13 } } })).toThrow(/cols must be a whole number from 1 to 12/);
+    expect(bad({ change: { a: { box: 0 } } })).toThrow(/box must be/);
+    expect(bad({ change: { a: { height: 10 } } })).toThrow(/height must be a whole number from 20 to 600/);
+    expect(bad({ sections: { One: { width: "wide" } } })).toThrow(/width must be "auto", "half" or "full"/);
+    expect(bad({ sections: { One: { min_height: -5 } } })).toThrow(/min_height/);
+    expect(bad({ move: [{ id: "a" }] })).toThrow(/exactly one of/);
+    expect(bad({ move: [{ id: "a", after: "b", section: "One" }] })).toThrow(/exactly one of/);
+    expect(bad({ move: [{ id: "a", after: "b", extra: 1 }] })).toThrow(/not a setting/);
+    expect(bad({ sections: { One: { width: "half", min_height: null } }, move: [{ id: "a", section: "One" }], change: { a: { cols: null, box: 3, height: 50 } } })).not.toThrow();
   });
 });
 

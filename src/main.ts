@@ -13,7 +13,7 @@ import { mountCanvas, render as renderCanvas, resetCanvas } from "./canvas/canva
 import { SMART_FORMS, groupSmartForms, smartFormLabel } from "./canvas/forms";
 import { formFile, formFileName } from "./canvas/form-file";
 import { allCountries, saveCountry, editedHere, problems, baseChanges, baseEditedHere, baseText, saveBase } from "./countries/store";
-import { canon, changedIds, diffForm, forCountry, keepStale, mergeCountry, mergeVersion, nameFor, revertQuestion, withChanges, type CountryFile } from "./countries/merge";
+import { canon, changedIds, diffForm, forCountry, keepStale, mergeCountry, mergeVersion, nameFor, revertQuestion, revertSection, sectionKeys, withChanges, type CountryFile } from "./countries/merge";
 import { writePdf } from "./canvas/write-pdf";
 import type { Line, Xfa } from "./text";
 import { addQr, codeSvg, generateQr, usable, type Qr } from "./studio-qr";
@@ -523,7 +523,13 @@ mountCanvas(canvas, {
     const file = t.file;
     if (!file || !SMART_FORMS.some(f => f.file === file)) return undefined;
     const ch = currentFile().forms?.[file], was = below(file).sections.flatMap(s => s.fields);
-    return { code: country || "Base", base: !country, changed: changedIds(ch), hidden: (ch?.hide ?? []).flatMap(id => was.filter(q => q.id === id).map(q => ({ id, label: q.label }))), stale: versions().stale };
+    return { code: country || "Base", base: !country, changed: changedIds(ch), hidden: (ch?.hide ?? []).flatMap(id => was.filter(q => q.id === id).map(q => ({ id, label: q.label }))), stale: versions().stale, changedSections: new Set(Object.keys(ch?.sections ?? {}).flatMap(k => { const i = sectionKeys(t).get(k); return i === undefined ? [] : [i]; })) };
+  },
+  backSection: si => {
+    const file = t.file!, c = currentFile(), key = [...sectionKeys(t)].find(([, i]) => i === si)?.[0];
+    if (key === undefined) return;
+    store(withChanges(c, file, revertSection(c.forms?.[file] ?? {}, key)));
+    replace(opened(inCountry(file)));
   },
   backToBase: id => {
     const file = t.file!, c = currentFile();
@@ -553,7 +559,7 @@ function record() {
   t.formCode = expected.formCode; // the version follows the changes (a form with none keeps the base's); not something to undo
   if (canon(expected) === canon(t)) return;
   replace(expected);
-  const kinds = "hide a question, change its wording, mandatory, most characters and options, and add questions";
+  const kinds = "hide, move and add questions, change a question's wording, mandatory, most characters, options, width, answer box length and paragraph height, and a section's width and minimum height";
   infoBox(country
     ? `That change cannot be recorded for ${country}: a country version can ${kinds}. Make other changes in Base.`
     : `That change cannot be saved in Base: Base can ${kinds}. Make other changes in lc-form's form files.`);
