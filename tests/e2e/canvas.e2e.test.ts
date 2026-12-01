@@ -277,6 +277,25 @@ describe.skipIf(!browser)("direct editing on the canvas in Chromium", { timeout:
     expect(await page.locator(".cv-q.sel").count()).toBe(0); // the drag was a pan, not a click on a box
   });
 
+  it("with a section selected, a click on a question inside it selects the question; its empty corner selects the section", async () => {
+    const { page } = await open();
+    const sel = async () => page.evaluate(() => ({ q: document.querySelector(".cv-q.sel")?.getAttribute("data-id") ?? null, s: document.querySelectorAll(".cv-sec.sel").length }));
+    await page.locator('.cv-band[data-si="0"]').click(); // the section is selected
+    expect(await sel()).toEqual({ q: null, s: 1 });
+    await page.locator('.cv-q[data-id="applicant_town"]').click(); // the middle of the question's box, over the section's
+    expect(await sel()).toEqual({ q: "applicant_town", s: 0 });
+    // and back: the section's empty strip under its questions selects the section again
+    await page.locator('.cv-band[data-si="0"]').click();
+    expect(await sel()).toEqual({ q: null, s: 1 });
+    await page.locator('.cv-q[data-id="applicant_town"]').click();
+    const b = (await page.locator('.cv-sec[data-si="0"]').boundingBox())!;
+    await page.mouse.click(b.x + 3, b.y + b.height - 3); // the section's bottom-left corner, clear of its questions
+    expect(await sel()).toEqual({ q: null, s: 1 });
+    // double-click on the section's title still edits it
+    await page.locator('.cv-band[data-si="0"]').dblclick();
+    expect(await page.locator(".cv-inline-edit").count()).toBe(1);
+  });
+
   it("arrow keys: Left / Right one column narrower / wider, Up / Down reorder", async () => {
     const { page } = await open();
     await pick(page, "applicant_tel");

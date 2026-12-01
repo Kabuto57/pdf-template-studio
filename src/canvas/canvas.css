@@ -82,7 +82,7 @@
     var(--c) bottom left / 7px 1.5px, var(--c) bottom left / 1.5px 7px, var(--c) bottom right / 7px 1.5px, var(--c) bottom right / 1.5px 7px;
   background-repeat: no-repeat;
 }
-.cv-sec.sel { background: transparent; }
+.cv-sec.sel { background: transparent; z-index: auto; } /* stays under its questions, so they can still be clicked */
 .picking .cv-q { cursor: crosshair; }
 .picking .cv-q:hover { background: rgba(31, 95, 214, .14); box-shadow: 0 0 0 1.5px var(--proof); }
 .cv-sec.target { box-shadow: 0 0 0 2px var(--proof); background: var(--proof-wash); }
