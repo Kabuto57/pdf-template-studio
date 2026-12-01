@@ -32,6 +32,22 @@ Open the address it prints (usually http://localhost:5173/studio.html).
 
 Open http://localhost:8080/studio.html. The start page http://localhost:8080/ links to all three pages.
 
+## Editing a form on the page (for the business team)
+
+Open the Studio, pick a form, and work on the page itself. Click a question or a section heading to select it. Everything is in plain words; nothing here can break the form's style.
+
+- **Question width.** Drag the left or right edge of a selected question. It snaps to the 12-column grid and a label shows "Width 6/12". Or use **Width** in the small toolbar above it, or the Left / Right arrow keys.
+- **Answer box length.** The round handle at the right end of the answer box makes the box shorter than its question ("Box 3/6"); the question keeps its width. Or use **Box** in the toolbar (Shift + Left / Right). **Max characters** is in the toolbar too, and the number is shown beside the width.
+- **Paragraph height.** Drag the bottom edge of a paragraph box.
+- **Sections (the outer box).** Drag the right or left edge to make a section half or full width; drag the bottom edge to give it more height (blank space at the bottom). The toolbar has Width, Min height and Title.
+- **Guides.** While you drag, pink lines show when an edge lines up with another box or with the section's edge or centre, and an edge near one snaps to it.
+- **Rename in place.** Double-click a question's wording or a section's title, type, press Enter to save or Esc to cancel. Undo (Ctrl/Cmd + Z) brings it back.
+- **Outline (left).** Pages, then sections, then questions. Click one to select it on the page; drag a row to move it. **Lock** keeps one from being moved or resized in the Studio (the lock is not saved in the form).
+- **Zoom and pan.** 50% to 200%: Ctrl/Cmd + mouse wheel, or Ctrl/Cmd + `+` / `-`; Ctrl/Cmd + `0` fits the width. Hold Space and drag (or drag with the middle button) to move around the page.
+- **Other keys.** Delete removes, Esc deselects, Up / Down arrows (or Alt + Up / Down) move earlier or later, Ctrl/Cmd + D duplicates.
+
+On forms that come from lc-form, only wording, mandatory, most characters, options and adding or hiding questions are saved in Base or a country version; a width or height change is refused with a message ("That change cannot be saved in Base"). On other forms every edit is kept, and the form file it writes carries `cols`, `box`, `height`, `min_height` and `width`.
+
 ## Update the forms from lc-form
 
 The forms come from the [lc-form](https://github.com/Kabuto57/lc-form) project. After a change there, run both (use the path to your lc-form folder):
