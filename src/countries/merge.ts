@@ -90,7 +90,7 @@ export function applyChanges(base: Template, ch: FormChanges, where = "the form"
     const f = locate(form, id)?.field;
     if (!f) { stale.push(`${where}: "${id}" is changed, but the form has no such question`); continue; }
     if (c.label !== undefined) f.label = c.label;
-    if (c.required !== undefined) { if (c.required) f.required = true; else delete f.required; }
+    if (c.required !== undefined) { delete f.required; delete f.requiredIf; if (c.required) f.required = true; } // as the canvas's Mandatory: No / Always replaces any condition
     if (c.max !== undefined) { if (c.max === null) delete f.max; else f.max = c.max; }
     if (c.options !== undefined) {
       const o = typeof c.options === "string" ? listNamed(c.options) : c.options;
@@ -114,17 +114,23 @@ export function applyChanges(base: Template, ch: FormChanges, where = "the form"
 /** "Form LC-01 · v1.0 · Nov 2026" -> "Form LC-01 · v1.0-HK · Nov 2026": the QR code's "version" says which country version made it. */
 export const countryCode = (code: string | undefined, cc: string) => code?.replace(/(v[\d.]+)(?!-[A-Z]{2})/, `$1-${cc}`);
 
+/** One form as a country has it: the changes applied, and its form code saying which country version it is. */
+export function forCountry(base: Template, ch: FormChanges, cc: string, where?: string): { form: Template; stale: string[] } {
+  const { form, stale } = applyChanges(base, ch, where);
+  const formCode = countryCode(form.formCode, cc);
+  if (form.formCode && formCode === form.formCode) stale.push(`${where ?? "the form"}: its form code has no version, so its QR code cannot say "${cc}"`);
+  return { form: { ...form, formCode }, stale };
+}
+
 /** Every smart form as one country has it. */
 export function mergeCountry(base: SmartForm[], c: CountryFile): { forms: SmartForm[]; stale: string[]; menu: MenuOptions } {
   const stale: string[] = [];
   for (const file of Object.keys(c.forms ?? {})) if (!base.some(f => f.file === file)) stale.push(`${file}: there is no such form`);
   const forms = base.map(f => {
-    const { form, stale: s } = applyChanges(f.form, c.forms?.[f.file] ?? {}, f.file);
+    const { form, stale: s } = forCountry(f.form, c.forms?.[f.file] ?? {}, c.country, f.file);
     stale.push(...s);
-    const formCode = countryCode(form.formCode, c.country);
-    if (form.formCode && formCode === form.formCode) stale.push(`${f.file}: its form code has no version, so its QR code cannot say "${c.country}"`);
     const ids = new Set(allFields(form).map(q => q.id));
-    return { ...f, form: { ...form, formCode }, defaults: Object.fromEntries(Object.entries(f.defaults).filter(([k]) => ids.has(k))) };
+    return { ...f, form, defaults: Object.fromEntries(Object.entries(f.defaults).filter(([k]) => ids.has(k))) };
   });
   return { forms, ...menuOf(c, stale) };
 }
@@ -137,18 +143,20 @@ function menuOf(c: CountryFile, stale: string[]): { stale: string[]; menu: MenuO
 }
 
 // ---- Recording edits: the difference between the base form and the form as edited
+const mandatory = (f: Field) => (f.required ? "always" : f.requiredIf?.length ? "when" : "no");
 /** What the country changes, as the edited form shows it. Only the kinds of change a country file can hold; the rest of the edit is not recorded. */
 export function diffForm(base: Template, edited: Template): FormChanges {
-  const was = new Map(allFields(base).map(f => [f.id, f])), is = new Map(allFields(edited).map(f => [f.id, f]));
+  const is = new Map(allFields(edited).map(f => [f.id, f]));
   const out: FormChanges = {};
-  const hide = [...was.keys()].filter(id => !is.has(id));
+  const hide = allFields(base).map(f => f.id).filter(id => !is.has(id));
   if (hide.length) out.hide = hide;
+  const was = new Map(allFields(applyChanges(base, { hide }).form).map(f => [f.id, f])); // the base once those are hidden (their rules go with them)
   for (const [id, f] of is) {
     const b = was.get(id);
     if (!b) continue;
     const c: QuestionChange = {};
     if (f.label !== b.label) c.label = f.label;
-    if (!!f.required !== !!b.required) c.required = !!f.required;
+    if (mandatory(f) !== mandatory(b) && mandatory(f) !== "when") c.required = mandatory(f) === "always"; // a new condition cannot be recorded
     if (f.max !== b.max) c.max = f.max ?? null;
     if (JSON.stringify(f.options) !== JSON.stringify(b.options) && f.options) c.options = listNameOf(f.options) ?? [...f.options];
     if (Object.keys(c).length) (out.change ??= {})[id] = c;
@@ -159,6 +167,21 @@ export function diffForm(base: Template, edited: Template): FormChanges {
     (out.add ??= []).push({ ...(before && { after: before.id }), question: structuredClone(q) });
   }));
   return out;
+}
+
+/** What a new diff would lose: changes to questions the base does not have (stale) are kept, so they stay listed until someone removes them from the file. */
+export function keepStale(prev: FormChanges, base: Template, next: FormChanges): FormChanges {
+  const has = new Set(allFields(base).map(f => f.id));
+  const hide = [...(next.hide ?? []), ...(prev.hide ?? []).filter(id => !has.has(id))];
+  const change = { ...Object.fromEntries(Object.entries(prev.change ?? {}).filter(([id]) => !has.has(id))), ...next.change };
+  return tidy({ ...next, hide, change });
+}
+
+/** The country file with one form's changes replaced (a form with none is left out, and a file with no forms has no "forms"). */
+export function withChanges(c: CountryFile, file: string, ch: FormChanges): CountryFile {
+  const { forms: _old, ...rest } = c;
+  const forms = Object.fromEntries(Object.entries({ ...c.forms, [file]: tidy(ch) }).filter(([, v]) => Object.keys(v).length));
+  return Object.keys(forms).length ? { ...rest, forms } : rest;
 }
 
 /** Back to base for one question: its changes, its hiding, or its adding are dropped. */

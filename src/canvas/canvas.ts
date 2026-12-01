@@ -34,6 +34,10 @@ export interface CanvasHost {
   setValues(v: Values): void;
   /** The form changed (save it). */
   changed(): void;
+  /** With a country version selected (not Base): its code, the questions it changed or added in this form, those it hid, and its changes that no longer fit the base. */
+  country?(): { code: string; changed: Set<string>; hidden: { id: string; label: string }[]; stale: string[] } | undefined;
+  /** Drops the country's changes to one question (its wording, its hiding, its adding); the form is changed in place. */
+  backToBase?(id: string): void;
 }
 
 type Sel = { si: number; id?: string } | undefined;
@@ -274,6 +278,7 @@ function glyph(kind: string): SVGElement {
 
 // ---- the pages
 function drawPages() {
+  const cv = host.country?.();
   const scroll = document.getElementById("cvScroll")!;
   const svgs = pagesSvg(laid!);
   scroll.replaceChildren(...svgs.map((svg, p) => {
@@ -291,6 +296,7 @@ function drawPages() {
       const f = locate(t(), q.id)?.field;
       const box = hit("cv-q", q.x - 2, q.y - 1, q.w + 4, q.h + 2, { "data-id": q.id, title: `${num(q.id)} ${f?.label ?? ""}` });
       if (f && rulesOf(f).length) box.classList.add("cond");
+      if (cv?.changed.has(q.id)) box.append(h("span", { className: "cv-mark", title: `Different from Base in ${cv.code}` }, cv.code));
       box.onpointerdown = e => {
         if (picking) { e.stopPropagation(); return pickTrigger(q.id); }
         startDrag(e, box, { kind: "field", id: q.id }, f?.label ?? q.id, () => select({ si: q.si, id: q.id }));
@@ -657,7 +663,8 @@ function scrollTo(si: number, id?: string) {
 function updateReviewCount(issues: Issue[]) {
   const n = issues.filter(i => i.level === "problem").length, tips = issues.length - n;
   const count = document.getElementById("cvCount")!;
-  count.textContent = String(issues.length || "");
+  const stale = host.country?.()?.stale.length ?? 0;
+  count.textContent = String(issues.length + stale || "");
   count.classList.toggle("bad", n > 0);
   count.title = `${n} problem${n === 1 ? "" : "s"}, ${tips} tip${tips === 1 ? "" : "s"}`;
 }
@@ -695,8 +702,11 @@ const tickBox = (label: string, on: boolean, set: (v: boolean) => void, hint?: s
 const group = (title: string, ...kids: (Node | string)[]) => h("section", { className: "cv-group" }, h("h3", {}, title), ...kids);
 
 function formPanel(): Node[] {
-  const f = t();
+  const f = t(), cv = host.country?.();
   return [
+    ...(cv ? [group(`Country version ${cv.code}`,
+      h("p", { className: "cv-lead" }, `Edits are recorded as ${cv.code}'s changes; Base stays as it is. A country can hide a question, change its wording, mandatory, most characters and options, and add questions.`),
+      ...cv.hidden.map(q => h("div", { className: "cv-inline" }, h("small", {}, `Hidden: ${q.label}`), backButton(q.id, "Show again"))))] : []),
     h("p", { className: "cv-lead" }, "Nothing selected: these are the form's own settings. Click a question or a section heading on the page to change it."),
     group("Form",
       textBox("Title", f.title, v => { f.title = v; }),
@@ -775,11 +785,13 @@ function sectionPanel(s: Section, si: number): Node[] {
 }
 
 function questionPanel(f: Field): Node[] {
+  const cv = host.country?.();
   const at = locate(t(), f.id)!, row = laid?.rows.find(r => r.ids.includes(f.id));
   const autoCols = row?.cols[row.ids.indexOf(f.id)], of = row?.of ?? 12;
   const opts = hasOptions(f.kind) ? textBox("Options, one per line", (f.options ?? []).join("\n"), v => { f.options = v.split("\n").map(o => o.trim()).filter(Boolean); }, { long: true }) : "";
   return [
     h("p", { className: "cv-crumb" }, h("button", { type: "button", className: "cv-link", onclick: () => select({ si: at.si }) }, `Section ${at.si + 1}: ${t().sections[at.si].title}`), ` / question ${num(f.id)}`),
+    ...(cv ? [group(`Country version ${cv.code}`, h("p", { className: "cv-lead" }, `Edits to this question are recorded as ${cv.code}'s changes and marked on the page.`), backButton(f.id))] : []),
     group("Question",
       textBox("Wording", f.label, v => {
         f.label = v;
@@ -919,7 +931,9 @@ function lockEditor(f: Field): Node[] {
 }
 
 function reviewPanel(issues: Issue[]): Node[] {
-  if (!issues.length) return [h("p", { className: "cv-lead cv-clear" }, "Nothing to fix. The form builds with lc-form and reads well.")];
+  const stale = host.country?.()?.stale ?? [];
+  const staleGroup = stale.length ? group(`Stale country changes (${stale.length})`, h("p", { className: "cv-lead" }, "These changes in the country file name a form or question the base no longer has. They are ignored; remove them from the file."), h("ul", { className: "cv-issues" }, ...stale.map(m => h("li", { className: "tip" }, m)))) : "";
+  if (!issues.length) return [h("p", { className: "cv-lead cv-clear" }, "Nothing to fix. The form builds with lc-form and reads well."), staleGroup].filter((x): x is HTMLElement => !!x);
   const fixable = issues.filter(i => i.level === "tip" && i.fix);
   const item = (i: Issue) => h("li", { className: i.level },
     h("button", { type: "button", className: "cv-issue", onclick: () => { sel = { si: i.si, id: i.id }; render(); scrollTo(i.si, i.id); } },
@@ -930,10 +944,21 @@ function reviewPanel(issues: Issue[]): Node[] {
     problems.length ? group(`Problems (${problems.length})`, h("p", { className: "cv-lead" }, "lc-form would refuse to build the form until these are fixed."), h("ul", { className: "cv-issues" }, ...problems.map(item))) : "",
     tips.length ? group(`Tips (${tips.length})`, h("ul", { className: "cv-issues" }, ...tips.map(item)),
       fixable.length > 1 ? h("button", { type: "button", onclick: () => edit(f => { for (const i of review(f, layout(f)).filter(i => i.level === "tip" && i.fix)) i.fix!.apply(f); }) }, `Apply all ${fixable.length} fixes`) : "") : "",
+    staleGroup,
   ].filter((x): x is HTMLElement => !!x);
 }
 
 // ---- actions on the selection
+/** One question back to the base's (country versions only); one undo step. */
+function backToBase(id: string) {
+  snapshot();
+  host.backToBase!(id);
+  if (sel && !t().sections[sel.si]) sel = undefined;
+  else if (sel?.id && !locate(t(), sel.id)) sel = { si: sel.si };
+  render();
+}
+const backButton = (id: string, label = "Back to base") => h("button", { type: "button", className: "cv-small", onclick: () => backToBase(id) }, label);
+
 function deleteSelection() {
   if (!sel) return;
   const s = sel;

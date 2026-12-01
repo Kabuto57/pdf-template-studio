@@ -12,6 +12,9 @@ import { panes } from "./panes";
 import { mountCanvas, render as renderCanvas, resetCanvas } from "./canvas/canvas";
 import { SMART_FORMS, groupSmartForms, smartFormLabel } from "./canvas/forms";
 import { formFile, formFileName } from "./canvas/form-file";
+import { allCountries, saveCountry, editedHere, problems } from "./countries/store";
+import { canon, changedIds, diffForm, forCountry, keepStale, mergeCountry, nameFor, revertQuestion, withChanges, type CountryFile } from "./countries/merge";
+import type { MenuOptions } from "./smartform/menu-pdf";
 import { writePdf } from "./canvas/write-pdf";
 import type { Line, Xfa } from "./text";
 import { addQr, codeSvg, generateQr, usable, type Qr } from "./studio-qr";
@@ -33,10 +36,20 @@ const $ = <T extends HTMLElement>(s: string) => document.querySelector(s) as T;
 
 const smartForm = (file: string) => SMART_FORMS.find(f => f.file === file)!;
 const SHOWCASE = smartForm("lc_form.py");
+// ---- Country versions (src/countries/): "" is Base. With a country selected, the smart forms are the base forms plus that country's
+// changes, and every edit on the canvas is recorded in the country's file (browser storage) instead of being kept as a new base.
+let country = "";
+try { country = localStorage.getItem("studio-country") ?? ""; } catch { /* not remembered */ }
+if (!allCountries()[country]) country = "";
+const countryFile = () => allCountries()[country];
+let merged: ReturnType<typeof mergeCountry> | undefined; // the merge for the selected country, until the file changes
+const versions = () => (country ? (merged ??= mergeCountry(SMART_FORMS, countryFile())) : { forms: SMART_FORMS, stale: [] as string[], menu: {} as MenuOptions });
 /** A smart form as the studio holds it: the form, plus its file names for the export. */
 const opened = (f: typeof SHOWCASE): Template => ({ ...clone(f.form), file: f.file, pdfName: f.pdfName ?? undefined });
-let t: Template = opened(SHOWCASE);
-let values: Values = clone(SHOWCASE.defaults);
+const inCountry = (file: string) => versions().forms.find(f => f.file === file)!;
+const first = inCountry(SHOWCASE.file);
+let t: Template = opened(first);
+let values: Values = clone(first.defaults);
 let view: View = "design";
 let filled: Uint8Array | undefined; // the last "Save filled PDF", so Extract can use it straight away
 let pristine = ""; // the form as opened, to tell whether switching forms would lose edits
@@ -498,7 +511,43 @@ panes($(".main"));
 
 // The canvas (Design step for every form but an uploaded PDF).
 const canvas = $("#canvas");
-mountCanvas(canvas, { form: () => t, values: () => values, setValues: v => { values = v; }, changed: () => { qr = undefined; save(); } }); // the canvas redraws itself
+mountCanvas(canvas, {
+  form: () => t, values: () => values, setValues: v => { values = v; }, changed: () => { qr = undefined; save(); record(); }, // the canvas redraws itself
+  country: () => {
+    const file = t.file, ch = country && file ? countryFile().forms?.[file] : undefined;
+    if (!country || !file || !SMART_FORMS.some(f => f.file === file)) return undefined;
+    const was = opened(smartForm(file)).sections.flatMap(s => s.fields);
+    return { code: country, changed: changedIds(ch), hidden: (ch?.hide ?? []).flatMap(id => was.filter(q => q.id === id).map(q => ({ id, label: q.label }))), stale: versions().stale };
+  },
+  backToBase: id => {
+    const file = t.file!, c = countryFile();
+    store(withChanges(c, file, revertQuestion(c.forms?.[file] ?? {}, id)));
+    replace(opened(inCountry(file)));
+  },
+});
+
+/** Remembers the selected country's file (this browser) and drops what was merged from the old one. */
+function store(c: CountryFile) { saveCountry(c); merged = undefined; }
+/** The form on screen becomes `next`, changed in place (the canvas holds this object). */
+function replace(next: Template) {
+  const form = t as unknown as Record<string, unknown>;
+  for (const k of Object.keys(form)) delete form[k];
+  Object.assign(form, clone(next));
+  qr = undefined;
+  save();
+}
+/** With a country selected: what the canvas just changed becomes that country's changes. What a country file cannot hold is undone, with a message. */
+function record() {
+  const file = t.file;
+  if (!country || !file || !SMART_FORMS.some(f => f.file === file)) return;
+  const base = opened(smartForm(file)), c = countryFile();
+  const ch = keepStale(c.forms?.[file] ?? {}, base, diffForm(base, t));
+  store(withChanges(c, file, ch));
+  const expected = forCountry(base, ch, country, file).form;
+  if (canon(expected) === canon(t)) return;
+  replace(expected);
+  infoBox(`That change cannot be recorded for ${country}: a country version can hide a question, change its wording, mandatory, most characters and options, and add questions. Make other changes in Base.`);
+}
 
 // ---- Shell ----
 function go(v: View) {
@@ -534,17 +583,57 @@ $("#codeBtn").onclick = () => {
 };
 $("#fileCopy").onclick = async () => { await navigator.clipboard.writeText(fileText()); $("#fileCopy").textContent = "Copied"; setTimeout(() => ($("#fileCopy").textContent = "Copy"), 1500); };
 $("#fileSave").onclick = () => download(fileText(), fileName(), "text/x-python");
-$("#blankBtn").onclick = async () => download((await pdfOf(t)) as BlobPart, `${slug(t.title)}.pdf`, "application/pdf");
+// The country picker: Base, or a country version of the smart forms (countries/<CC>.json and this browser's copy of it).
+const countrySel = $<HTMLSelectElement>("#countrySel");
+function paintCountries() {
+  countrySel.replaceChildren(h("option", { value: "" }, "Base"),
+    ...Object.values(allCountries()).sort((a, b) => (a.country < b.country ? -1 : 1)).map(c =>
+      h("option", { value: c.country }, `${c.country}${c.name ? ` - ${c.name}` : ""}${editedHere(c.country) ? " (edited here)" : ""}`)),
+    h("option", { value: "+" }, "Add a country…"));
+  countrySel.value = country;
+  $("#countryBtn").hidden = !country;
+}
+countrySel.onchange = () => {
+  let v = countrySel.value;
+  if (v === "+") { // a new country: an empty file, its two-letter code and name asked for
+    const cc = (window.prompt("Country code, two letters (e.g. HK)") ?? "").trim().toUpperCase();
+    if (!cc) return paintCountries();
+    if (!/^[A-Z]{2}$/.test(cc)) { paintCountries(); return alertBox(`"${cc}" is not a country code: two capital letters, e.g. HK.`); }
+    if (!allCountries()[cc]) { const name = (window.prompt("Country name (optional)") ?? "").trim(); saveCountry({ country: cc, ...(name && { name }) }); }
+    v = cc;
+  }
+  if (v === country) return paintCountries();
+  if (!country && t.file && JSON.stringify(t) !== pristine && !confirmReplace()) return paintCountries(); // edits in Base are not kept anywhere else
+  country = v;
+  merged = undefined;
+  try { localStorage.setItem("studio-country", v); } catch { /* not remembered */ }
+  if (t.file && SMART_FORMS.some(f => f.file === t.file)) { // the form on screen, as this version has it
+    const f = inCountry(t.file);
+    t = opened(f);
+    values = clone(f.defaults);
+    qr = undefined;
+    resetCanvas();
+    go("design");
+    pristine = JSON.stringify(t);
+  }
+  paintCountries();
+  if (country && versions().stale.length) infoBox(`${versions().stale.length} change${versions().stale.length === 1 ? "" : "s"} in ${country}'s file no longer fit the forms: see Review.`);
+};
+$("#countryBtn").onclick = () => download(`${JSON.stringify(countryFile(), null, 2)}\n`, `${country}.json`, "application/json");
+paintCountries();
+
+$("#blankBtn").onclick = async () => download((await pdfOf(t)) as BlobPart, nameFor(country && t.file ? (t.pdfName ?? `${slug(t.title)}.pdf`) : `${slug(t.title)}.pdf`, country), "application/pdf");
 // The one-PDF main menu (all the trade forms, as lc-form's build_all.py makes it), built here; the form on screen is not part of it.
 $("#menuBtn").onclick = async () => {
   const { buildMenuPdf, mainMenu } = await import("./smartform/menu-pdf");
-  download((await buildMenuPdf(mainMenu(SMART_FORMS))) as BlobPart, "Trade-Application-Forms.pdf", "application/pdf");
+  const { forms, menu } = versions();
+  download((await buildMenuPdf(mainMenu(forms, menu))) as BlobPart, nameFor("Trade-Application-Forms.pdf", country), "application/pdf");
 };
 $("#saveBtn").onclick = async () => {
   const gaps = missing(),
     save = async (suffix: string) => {
       filled = await withQr(pdfOf(t, values));
-      download(filled as BlobPart, `${slug(t.title)}-${suffix}.pdf`, "application/pdf");
+      download(filled as BlobPart, nameFor(`${slug(t.title)}-${suffix}.pdf`, t.file ? country : ""), "application/pdf");
     };
   if (!gaps.length) return save("filled");
   // Enforced: a form with blank mandatory answers is only saved as a draft, on purpose.
@@ -579,12 +668,12 @@ $("#templateSel").onchange = async e => {
   const v = (e.target as HTMLSelectElement).value;
   (e.target as HTMLSelectElement).value = "";
   if (v === "open") return $("#templateIn").click();
-  if (v && JSON.stringify(t) !== pristine && !confirmReplace()) return; // only ask when there are edits to lose
+  if (v && JSON.stringify(t) !== pristine && !(country && t.file) && !confirmReplace()) return; // only ask when there are edits to lose (a country version keeps its edits in its file)
   values = {};
   if (v === "guarantee") t = clone(GUARANTEE);
   if (v === "blank") t = { title: "Untitled form", note: "", issuer: "Demo Bank · Trade Services", sections: [{ title: "Details", fields: [{ id: "name", label: "Name", kind: "text", half: true, max: 35, required: true }] }] };
   if (v.startsWith("smart:")) {
-    const f = smartForm(v.slice(6));
+    const f = inCountry(v.slice(6));
     t = opened(f);
     values = clone(f.defaults);
   }
@@ -706,3 +795,5 @@ addEventListener("drop", async e => {
 });
 
 go("design");
+const unreadable = problems();
+if (unreadable.length) alertBox(`A country file could not be read, and is left out: ${unreadable.join("; ")}`);

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { LISTS, SMART_FORMS, type SmartForm } from "../src/canvas/forms";
 import { allFields } from "../src/canvas/edit";
 import { writePdf } from "../src/canvas/write-pdf";
-import { applyChanges, canon, diffForm, mergeCountry, nameFor, readCountry, revertQuestion, type CountryFile, type FormChanges } from "../src/countries/merge";
+import { applyChanges, canon, diffForm, keepStale, mergeCountry, nameFor, readCountry, revertQuestion, withChanges, type CountryFile, type FormChanges } from "../src/countries/merge";
 import { publishedCountries } from "../src/countries/store";
 import { buildFormPdf } from "../src/smartform/form-pdf";
 import { buildMenuPdf, mainMenu } from "../src/smartform/menu-pdf";
@@ -34,6 +34,8 @@ describe("merging a country's changes into the base form", () => {
     expect(field(form, "a")).toMatchObject({ label: "Name", max: 40 });
     expect(field(form, "a").required).toBeUndefined();
     expect(field(form, "c").required).toBe(true);
+    expect(field(form, "c").requiredIf).toBeUndefined(); // Always replaces a condition, as on the canvas
+    expect(field(merge({ change: { c: { required: false } } }).form, "c")).toEqual(q("c", "C")); // No does too
     expect(field(form, "b").options).toEqual(LISTS.CURRENCIES);
     expect(field(form, "d").options).toEqual(["P", "Q"]);
     expect(field(merge({ change: { a: { max: null } } }).form, "a").max).toBeUndefined();
@@ -95,6 +97,13 @@ describe("recording edits as a country's changes", () => {
     expect(ch).toEqual({ hide: ["b"], change: { a: { label: "Name", max: 40, required: false } }, add: [{ after: "a", question: q("n1", "N1", { max: 3 }) }, { after: "d", question: q("n2", "N2") }] });
     expect(canon(merge(ch).form)).toBe(canon(edited));
   });
+  it("records Mandatory: Always / No, but not a new condition (a country file cannot hold one)", () => {
+    const edited = base();
+    delete field(edited, "c").requiredIf; field(edited, "c").required = true;
+    delete field(edited, "a").required;
+    field(edited, "d").requiredIf = [{ field: "a", values: ["x"] }];
+    expect(diffForm(base(), edited).change).toEqual({ c: { required: true }, a: { required: false } });
+  });
   it("names a shared list instead of writing it out, and records nothing for an unchanged form", () => {
     const edited = base();
     field(edited, "b").options = [...LISTS.ISO_COUNTRIES];
@@ -107,6 +116,21 @@ describe("recording edits as a country's changes", () => {
     expect(revertQuestion(ch, "a")).toEqual({ hide: ["b", "d"], change: { c: { max: 3 } }, add: ch.add });
     expect(revertQuestion(ch, "n")).toEqual({ hide: ["b", "d"], change: ch.change });
     expect(revertQuestion({ change: { a: { label: "x" } } }, "a")).toEqual({});
+  });
+});
+
+describe("storing what was recorded", () => {
+  it("keeps stale changes through a new diff, so they stay listed until removed from the file", () => {
+    const edited = base();
+    field(edited, "a").label = "Name";
+    const prev: FormChanges = { hide: ["gone"], change: { gone2: { label: "x" }, a: { label: "old" } } };
+    expect(keepStale(prev, base(), diffForm(base(), edited))).toEqual({ hide: ["gone"], change: { gone2: { label: "x" }, a: { label: "Name" } } });
+  });
+  it("writes a form's changes into the country file, and leaves an empty form (and an empty 'forms') out", () => {
+    const c = withChanges({ country: "HK" }, "lc_form.py", { hide: ["a"] });
+    expect(c).toEqual({ country: "HK", forms: { "lc_form.py": { hide: ["a"] } } });
+    expect(withChanges(c, "bg_form.py", { change: { b: { max: 3 } } }).forms).toEqual({ "lc_form.py": { hide: ["a"] }, "bg_form.py": { change: { b: { max: 3 } } } });
+    expect(withChanges(c, "lc_form.py", {})).toEqual({ country: "HK" });
   });
 });
 

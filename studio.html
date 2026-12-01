@@ -16,6 +16,8 @@
       <button type="button" data-view="extract" aria-selected="false"><span class="n">3</span>Extract</button>
     </nav>
     <div class="actions">
+      <select id="countrySel" aria-label="Country version" title="Base, or a country's version of the smart forms: edits are recorded as that country's changes"></select>
+      <button type="button" id="countryBtn" title="The country's file of changes, to commit to the repo's countries/ folder" hidden>Download country file</button>
       <select id="templateSel" aria-label="Form">
         <option value="">Open a form…</option>
         <optgroup label="Other" id="otherForms">

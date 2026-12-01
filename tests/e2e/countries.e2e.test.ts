@@ -1,0 +1,115 @@
+// The Studio's country versions in a real browser (Chromium through Playwright): pick a country, hide and relabel a question, see the
+// marker, Back to base, download the country file, and download the main-menu PDF and a form's PDF with the country in their names.
+// Skipped cleanly when Playwright (or its browser) is not installed, like fill.e2e.test.ts (see there for PLAYWRIGHT_DIR).
+import { createRequire } from "node:module";
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { PDFDocument } from "pdf-lib";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createServer, type ViteDevServer } from "vite";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+function load(): any {
+  for (const dir of [process.env.PLAYWRIGHT_DIR, join(homedir(), "Documents/template-studio")]) {
+    if (!dir || !existsSync(join(dir, "node_modules/playwright"))) continue;
+    try { return createRequire(join(dir, "package.json"))("playwright"); } catch { /* try the next */ }
+  }
+  try { return createRequire(import.meta.url)("playwright"); } catch { return undefined; }
+}
+const pw = load();
+let browser: any;
+if (pw) browser = await pw.chromium.launch().catch(() => undefined);
+
+describe.skipIf(!browser)("the Studio's country versions in Chromium", () => {
+  let server: ViteDevServer, url: string;
+  beforeAll(async () => {
+    server = await createServer({ server: { port: 0, host: "127.0.0.1" }, logLevel: "silent" });
+    await server.listen();
+    url = `http://127.0.0.1:${(server.httpServer!.address() as { port: number }).port}/studio.html`;
+  });
+  afterAll(async () => { await browser?.close(); await server?.close(); });
+
+  it("pick a country, relabel and hide a question, marker, Back to base, country file, menu PDF and form PDF named for the country", async () => {
+    const page = await (await browser.newContext({ viewport: { width: 1400, height: 1000 }, acceptDownloads: true })).newPage();
+    const errors: string[] = [];
+    page.on("pageerror", (e: Error) => errors.push(String(e)));
+    const answers = ["HK", "Hong Kong"];
+    page.on("dialog", (d: any) => d.accept(d.type() === "prompt" ? answers.shift() : undefined));
+    await page.goto(url);
+    await page.waitForSelector(".cv-q");
+
+    // a new country, picked
+    await page.selectOption("#countrySel", "+");
+    expect(await page.inputValue("#countrySel")).toBe("HK");
+    expect(await page.locator("#countryBtn").isVisible()).toBe(true);
+    const mark = (id: string) => page.locator(`.cv-q[data-id="${id}"] .cv-mark`);
+    expect(await mark("applicant_name").count()).toBe(0);
+
+    // relabel a question: it gets the marker
+    const pick = async (id: string) => { await page.locator(`.cv-q[data-id="${id}"]`).click(); };
+    await pick("applicant_name");
+    await page.fill("#cvLabel", "Applicant company name (HK)");
+    expect(await mark("applicant_name").textContent()).toBe("HK");
+
+    // Back to base: the marker and the wording go
+    await page.click("button:text('Back to base')");
+    expect(await mark("applicant_name").count()).toBe(0);
+    await pick("applicant_name");
+    expect(await page.inputValue("#cvLabel")).toBe("Applicant name");
+
+    // relabel again and hide another question (Delete)
+    await page.fill("#cvLabel", "Applicant company name (HK)");
+    await pick("applicant_name_4");
+    await page.keyboard.press("Delete");
+    expect(await page.locator('.cv-q[data-id="applicant_name_4"]').count()).toBe(0);
+
+    // the form panel lists the hidden question, and Show again brings it back
+    await page.keyboard.press("Escape");
+    await page.click("button:text('Show again')");
+    await page.waitForSelector('.cv-q[data-id="applicant_name_4"]');
+    await pick("applicant_name_4");
+    await page.keyboard.press("Delete");
+
+    // the country file
+    const [fileDl] = await Promise.all([page.waitForEvent("download"), page.click("#countryBtn")]);
+    expect(fileDl.suggestedFilename()).toBe("HK.json");
+    expect(JSON.parse(readFileSync(await fileDl.path(), "utf8"))).toEqual({
+      country: "HK", name: "Hong Kong",
+      forms: { "lc_form.py": { hide: ["applicant_name_4"], change: { applicant_name: { label: "Applicant company name (HK)" } } } },
+    });
+
+    // the exports
+    const [menuDl] = await Promise.all([page.waitForEvent("download"), page.click("#menuBtn")]);
+    expect(menuDl.suggestedFilename()).toBe("Trade-Application-Forms-HK.pdf");
+    const menu = await PDFDocument.load(readFileSync(await menuDl.path()));
+    const fields = menu.getForm().getFields().map(f => f.getName());
+    expect(fields).toContain("LC.applicant_name_3");
+    expect(fields).not.toContain("LC.applicant_name_4");
+    const [formDl] = await Promise.all([page.waitForEvent("download"), page.click("#blankBtn")]);
+    expect(formDl.suggestedFilename()).toBe("LC-Application-HK.pdf");
+    expect(errors).toEqual([]);
+
+    // Base is as it was: the question is back, no marker
+    await page.selectOption("#countrySel", "");
+    await page.waitForSelector('.cv-q[data-id="applicant_name_4"]');
+    expect(await page.locator(".cv-mark").count()).toBe(0);
+    const [baseMenu] = await Promise.all([page.waitForEvent("download"), page.click("#menuBtn")]);
+    expect(baseMenu.suggestedFilename()).toBe("Trade-Application-Forms.pdf");
+  }, 120000);
+
+  it("lists a change to a question the form no longer has as stale in the Review panel, and still opens", async () => {
+    const context = await browser.newContext({ viewport: { width: 1400, height: 1000 } });
+    await context.addInitScript(`if (!localStorage.getItem("studio-countries")) localStorage.setItem("studio-countries", JSON.stringify({ ZZ: { country: "ZZ", forms: { "lc_form.py": { hide: ["no_such_question"] } } } }));`);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", (e: Error) => errors.push(String(e)));
+    await page.goto(url);
+    await page.waitForSelector(".cv-q");
+    await page.selectOption("#countrySel", "ZZ");
+    await page.click("#cvTabReview");
+    expect(await page.textContent("#cvPanel")).toContain("Stale country changes (1)");
+    expect(await page.textContent("#cvPanel")).toContain('"no_such_question" is hidden, but the form has no such question');
+    expect(errors).toEqual([]);
+  }, 60000);
+});
