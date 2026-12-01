@@ -181,7 +181,7 @@ describe.skipIf(!browser)("direct editing on the canvas in Chromium", { timeout:
     const file = await formFile(page);
     return ["applicant_tel", "applicant_email"].map(id => file.indexOf(`"${id}"`));
   };
-  const row = (id: string) => `#cvOutline .cv-row.q[data-id="${id}"]`;
+  const row = (id: string) => `#cvOutline .cv-row.item[data-id="${id}"]`;
 
   it("the outline is pages > sections > questions: click selects on the page, drag reorders", async () => {
     const { page } = await open();

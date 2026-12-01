@@ -92,7 +92,7 @@
 .cv-handle { z-index: 6; width: 11px !important; height: 11px !important; transform: translate(-50%, -50%); background: #fff; border: 2px solid var(--proof); border-radius: 2px; touch-action: none; }
 .cv-handle.e, .cv-handle.w, .cv-handle.b { cursor: ew-resize; }
 .cv-handle:hover, .cv-handle:active { background: var(--proof); }
-.cv-handle.b { border-radius: 50%; background: var(--proof); transform: translate(-50%, 50%); }
+.cv-handle.b { border-radius: 50%; background: var(--proof); transform: translate(-50%, -50%); }
 .cv-hit.sel.locked { box-shadow: 0 0 0 1.5px #888; cursor: not-allowed; }
 .cv-guide { position: absolute; z-index: 9; pointer-events: none; background: #e0245e; }
 .cv-guide.v { top: 0; bottom: 0; width: 1px; }

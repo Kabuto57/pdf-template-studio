@@ -466,7 +466,7 @@ function drawHandles() {
   const handle = (edge: Edge, label: string) => {
     const a = edge === "b" ? answerRect(sel!.id!, box.page) : undefined;
     const x = edge === "e" ? box.x + box.w : edge === "w" ? box.x : edge === "b" ? (a?.x ?? 0) + (a?.w ?? 0) : box.x + box.w / 2;
-    const y = edge === "e" || edge === "w" ? box.y + box.h / 2 : edge === "b" ? box.y : box.y;
+    const y = edge === "e" || edge === "w" ? box.y + box.h / 2 : edge === "b" ? a?.y ?? box.y : box.y;
     const el = hit(`cv-handle ${edge}`, x, y, 0, 0, { title: label, "aria-label": label }); // sized in CSS: the same at any zoom
     el.onpointerdown = e => resize(e, el, edge);
     ov.append(el);
@@ -841,7 +841,7 @@ function outlineSection(si: number) {
     outlineRow("sec", sel?.si === si && !sel.id, { "data-si": String(si) },
       [h("span", { className: "cv-no" }, String(si + 1)), h("span", { className: "cv-name" }, s.title || "Untitled"), h("span", { className: "cv-n" }, String(s.fields.length))],
       { kind: "section", si }, s.title || "Untitled", { si }, () => scrollTo(si)),
-    h("ol", {}, ...s.fields.map((f, qi) => h("li", {}, outlineRow("q", sel?.id === f.id, { "data-si": String(si), "data-id": f.id },
+    h("ol", {}, ...s.fields.map((f, qi) => h("li", {}, outlineRow("item", sel?.id === f.id, { "data-si": String(si), "data-id": f.id },
       [h("span", { className: "cv-no" }, `${si + 1}.${qi + 1}`), h("span", { className: "cv-name" }, f.label || f.id)],
       { kind: "field", id: f.id }, f.label || f.id, { si, id: f.id }, () => scrollTo(si, f.id))))));
 }
