@@ -234,3 +234,6 @@
 
 /* editing a label or title in place */
 .cv-inline-edit { position: absolute; z-index: 10; box-sizing: border-box; padding: 0 2px; font: inherit; font-size: clamp(9px, .85vw, 13px); color: #000; background: #fff; border: 1.5px solid var(--proof); border-radius: 2px; outline: none; min-height: 0; }
+.cv.space .cv-scroll, .cv-scroll.panning { cursor: grab; }
+.cv-scroll.panning { cursor: grabbing; user-select: none; }
+.cv.space .cv-hit { cursor: grab; }

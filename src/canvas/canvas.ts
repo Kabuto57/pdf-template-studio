@@ -129,6 +129,8 @@ export function mountCanvas(el: HTMLElement, h_: CanvasHost) {
   host = h_;
   root = el;
   addEventListener("keydown", keys);
+  addEventListener("keyup", e => { if (e.key === " ") { spaceDown = false; root.classList.remove("space"); } });
+  addEventListener("blur", () => { spaceDown = false; root.classList.remove("space"); });
   new ResizeObserver(() => sizePages()).observe(el);
 }
 
@@ -240,6 +242,26 @@ function build() {
       h("div", { className: "cv-panel", id: "cvPanel", role: "tabpanel" }),
     ),
   );
+  zoomAndPan(document.getElementById("cvScroll")!);
+}
+
+/** Ctrl/Cmd + wheel zooms; Space + drag or a middle-button drag pans. */
+let spaceDown = false;
+function zoomAndPan(scroll: HTMLElement) {
+  scroll.addEventListener("wheel", e => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom(zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)); } }, { passive: false });
+  scroll.addEventListener("pointerdown", e => {
+    if (!(e.button === 1 || (e.button === 0 && spaceDown))) return;
+    e.preventDefault();
+    e.stopPropagation(); // not a click on a box
+    const x0 = e.clientX, y0 = e.clientY, left = scroll.scrollLeft, top = scroll.scrollTop;
+    scroll.setPointerCapture(e.pointerId);
+    scroll.classList.add("panning");
+    const move = (ev: PointerEvent) => { scroll.scrollLeft = left - (ev.clientX - x0); scroll.scrollTop = top - (ev.clientY - y0); };
+    const up = () => { scroll.classList.remove("panning"); scroll.removeEventListener("pointermove", move); scroll.removeEventListener("pointerup", up); scroll.removeEventListener("pointercancel", up); };
+    scroll.addEventListener("pointermove", move);
+    scroll.addEventListener("pointerup", up);
+    scroll.addEventListener("pointercancel", up);
+  }, true);
 }
 
 /** The Button item: drop it on a section (or click it) to add a button row to that section. */
@@ -339,7 +361,7 @@ function sizePages() {
   document.getElementById("cvZoom")!.textContent = `${Math.round(zoom * 100)}%`;
   drawLogic();
 }
-const setZoom = (z: number) => { zoom = Math.min(3, Math.max(0.4, z)); sizePages(); };
+const setZoom = (z: number) => { zoom = Math.min(2, Math.max(0.5, Math.round(z * 100) / 100)); sizePages(); }; // 50% to 200% of the fit-to-width size
 
 /** Selecting changes no layout: only the highlights, the outline and the panel. */
 function select(s: Sel) {
@@ -1177,7 +1199,7 @@ function duplicate() {
 }
 /** Moves the selection one place up or down (a question can move into the next section). */
 function nudge(by: 1 | -1) {
-  if (!sel) return;
+  if (!sel || isLocked(sel)) return;
   if (!sel.id) {
     const j = sel.si + by;
     if (j < 0 || j >= t().sections.length) return;
@@ -1198,15 +1220,41 @@ function focusLabel() {
   requestAnimationFrame(() => { const el = document.getElementById("cvLabel") as HTMLInputElement | null; el?.focus(); el?.select(); });
 }
 
+/** Arrow keys on the selection: Left / Right one column narrower / wider (Shift: its answer box; a section: half / full), Up / Down one place earlier / later. A locked one stays. */
+function arrow(e: KeyboardEvent) {
+  if (!sel || isLocked(sel)) return;
+  if (e.key === "ArrowUp" || e.key === "ArrowDown") return nudge(e.key === "ArrowUp" ? -1 : 1);
+  const by = e.key === "ArrowRight" ? 1 : -1;
+  if (!sel.id) {
+    const s = t().sections[sel.si];
+    if (s.signoff) return;
+    return edit(() => { s.width = by > 0 ? "full" : "half"; });
+  }
+  const f = locate(t(), sel.id)!.field, row = laid?.rows.find(r => r.ids.includes(f.id));
+  if (!row) return;
+  const n = row.cols[row.ids.indexOf(f.id)];
+  if (e.shiftKey && hasBox(f)) {
+    const was = f.box && f.box < n ? f.box : n, next = Math.max(1, Math.min(n, was + by));
+    return edit(() => { if (next >= n) delete f.box; else f.box = next; });
+  }
+  const next = Math.max(1, Math.min(row.of, n + by));
+  edit(() => { f.cols = next; });
+}
+
 function keys(e: KeyboardEvent) {
   if (root.hidden || !root.isConnected) return;
   const typingIn = (e.target as HTMLElement).closest("input, textarea, select, [contenteditable]");
   const mod = e.metaKey || e.ctrlKey;
+  if (mod && (e.key === "=" || e.key === "+")) { e.preventDefault(); return setZoom(zoom * 1.2); }
+  if (mod && e.key === "-") { e.preventDefault(); return setZoom(zoom / 1.2); }
+  if (mod && e.key === "0") { e.preventDefault(); return setZoom(1); }
+  if (e.key === " " && !typingIn && !(e.target as HTMLElement).closest("button, a, [role=button]")) { e.preventDefault(); spaceDown = true; root.classList.add("space"); }
   if (mod && e.key.toLowerCase() === "z" && !typingIn) { e.preventDefault(); return e.shiftKey ? restore(redo, undo) : restore(undo, redo); }
   if (e.key === "Escape" && picking) return stopPick();
   if (typingIn) return;
   if (e.key === "Escape") select(undefined);
   else if ((e.key === "Delete" || e.key === "Backspace") && sel) { e.preventDefault(); deleteSelection(); }
   else if (mod && e.key.toLowerCase() === "d" && sel?.id) { e.preventDefault(); duplicate(); }
+  else if (!mod && !e.altKey && sel && /^Arrow/.test(e.key)) { e.preventDefault(); arrow(e); }
   else if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && sel) { e.preventDefault(); nudge(e.key === "ArrowUp" ? -1 : 1); }
 }

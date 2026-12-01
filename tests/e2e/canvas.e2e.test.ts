@@ -242,6 +242,58 @@ describe.skipIf(!browser)("direct editing on the canvas in Chromium", { timeout:
     expect(email2).toBeLessThan(tel2);
   });
 
+  it("Ctrl+wheel and the keys zoom from 50% to 200%, space-drag pans", async () => {
+    const { page } = await open();
+    const zoom = async () => +(await page.textContent("#cvZoom"))!.replace("%", "");
+    expect(await zoom()).toBe(100);
+    const at = await centre(page, "#cvScroll");
+    await page.mouse.move(at.x, at.y);
+    await page.keyboard.down("Control");
+    for (let i = 0; i < 3; i++) await page.mouse.wheel(0, -100);
+    await page.keyboard.up("Control");
+    await page.waitForFunction(() => +document.getElementById("cvZoom")!.textContent!.replace("%", "") > 120);
+    await page.keyboard.press("Control+0");
+    expect(await zoom()).toBe(100);
+    for (let i = 0; i < 20; i++) await page.keyboard.press("Control+=");
+    expect(await zoom()).toBe(200); // the top
+    for (let i = 0; i < 30; i++) await page.keyboard.press("Control+-");
+    expect(await zoom()).toBe(50); // the bottom
+    // a plain wheel scrolls, it does not zoom
+    await page.mouse.wheel(0, 200);
+    expect(await zoom()).toBe(50);
+    // pan: at 200% the page is wider than the stage; space + drag moves it
+    for (let i = 0; i < 30; i++) await page.keyboard.press("Control+=");
+    const scrolled = () => page.evaluate(() => { const s = document.getElementById("cvScroll")!; return [s.scrollLeft, s.scrollTop]; });
+    await page.evaluate(() => { const s = document.getElementById("cvScroll")!; s.scrollLeft = 200; s.scrollTop = 300; });
+    const [l0, t0] = await scrolled();
+    await page.keyboard.down("Space");
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.mouse.move(at.x - 60, at.y - 80, { steps: 5 });
+    await page.mouse.up();
+    await page.keyboard.up("Space");
+    const [l1, t1] = await scrolled();
+    expect([l1 - l0, t1 - t0]).toEqual([60, 80]);
+    expect(await page.locator(".cv-q.sel").count()).toBe(0); // the drag was a pan, not a click on a box
+  });
+
+  it("arrow keys: Left / Right one column narrower / wider, Up / Down reorder", async () => {
+    const { page } = await open();
+    await pick(page, "applicant_tel");
+    const n = async () => +/Width (\d+)\/12/.exec(await stat(page))![1];
+    const n0 = await n();
+    await page.keyboard.press("ArrowLeft");
+    expect(await n()).toBe(n0 - 1);
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    expect(await n()).toBe(n0 + 1);
+    const [tel0, email0] = await order(page);
+    expect(tel0).toBeLessThan(email0);
+    await page.keyboard.press("ArrowDown");
+    const [tel1, email1] = await order(page);
+    expect(email1).toBeLessThan(tel1);
+  });
+
   it.skipIf(!SHOTS)("screenshots of a selected question and a selected section", async () => {
     const { page } = await open();
     mkdirSync(SHOTS!, { recursive: true });
