@@ -513,6 +513,41 @@ describe.skipIf(!browser)("direct editing on the canvas in Chromium", { timeout:
     expect(box.x + box.width).toBeLessThanOrEqual(1500); // it wraps: it never runs off the screen
   });
 
+  it("in Base, only what the changes file cannot hold is switched off: a condition does not lock Mandatory No / Always, an added question keeps its type, key and format, a signature block cannot be Half", async () => {
+    const { page } = await openLc();
+    const type = '.cv-field:has(> span:text-is("Answer type")) select', format = '.cv-field:has(> span:text-is("Format")) select';
+    // a base question with a "Mandatory when" condition: No / Always can be saved (they replace the condition); a new condition cannot
+    await pick(page, "tolerance_plus");
+    expect(await page.locator('.cv-selbar button:text-is("Mandatory")').isDisabled()).toBe(false);
+    expect(await page.locator('.cv-panel [aria-label="Mandatory"] button:text-is("No")').isDisabled()).toBe(false);
+    expect(await page.locator('.cv-panel [aria-label="Mandatory"] button:text-is("Always")').isDisabled()).toBe(false);
+    await page.click('.cv-panel [aria-label="Mandatory"] button:text-is("Always")');
+    expect(await refused(page)).toBe(false);
+    expect(await saved(page, "studio-base")).toContain('"tolerance_plus":{"required":true}');
+    expect(await page.locator('.cv-panel [aria-label="Mandatory"] button:text-is("When…")').isDisabled()).toBe(true); // a new condition
+    // type, key, format of a base question: off
+    await pick(page, "applicant_town");
+    expect(await page.locator(type).isDisabled()).toBe(true);
+    expect(await page.locator("#cvKey").isDisabled()).toBe(true);
+    expect(await page.locator(format).isDisabled()).toBe(true);
+    // a question added here: on, and the edits are saved
+    await page.click('.cv-kind:has-text("Text")');
+    expect(await page.locator(type).isDisabled()).toBe(false);
+    expect(await page.locator("#cvKey").isDisabled()).toBe(false);
+    expect(await page.locator(format).isDisabled()).toBe(false);
+    await page.selectOption(format, "amount");
+    expect(await refused(page)).toBe(false);
+    expect(await saved(page, "studio-base")).toContain('"format":"amount"');
+    // a signature block stays full width: Half is off
+    await page.selectOption("#templateSel", "smart:bg_form.py");
+    await page.waitForSelector(".cv-band");
+    const band = page.locator('.cv-band[data-si="12"]');
+    await band.scrollIntoViewIfNeeded();
+    await band.click();
+    expect(await page.locator('.cv-panel [aria-label="Width"] button:text-is("Half")').isDisabled()).toBe(true);
+    expect(await page.locator('.cv-panel [aria-label="Width"] button:text-is("Full")').isDisabled()).toBe(false);
+  });
+
   it.skipIf(!SHOTS)("screenshots of a selected question and a selected section", async () => {
     const { page } = await open();
     mkdirSync(SHOTS!, { recursive: true });

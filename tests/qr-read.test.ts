@@ -2,7 +2,7 @@
 // matched against the fields or the printed pages.
 import { describe, expect, it } from "vitest";
 import { qrScript } from "../src/form/acrobat-script";
-import { SAMPLES, qrPayload, samplePdf } from "../src/demo-applications";
+import { SAMPLES, qrPayload, samplePdf } from "./fixtures/demo-applications";
 import { LC, LC_SAMPLE } from "../src/lc";
 import { extractPdf } from "../src/pdf";
 import { codesIn, joinCodes, matchFields, matchPrinted, parsePayload, qrFromText } from "../src/qr-read";

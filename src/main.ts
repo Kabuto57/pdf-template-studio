@@ -523,7 +523,7 @@ mountCanvas(canvas, {
     const file = t.file;
     if (!file || !SMART_FORMS.some(f => f.file === file)) return undefined;
     const ch = currentFile().forms?.[file], was = below(file).sections.flatMap(s => s.fields);
-    return { code: country || "Base", base: !country, changed: changedIds(ch), hidden: (ch?.hide ?? []).flatMap(id => was.filter(q => q.id === id).map(q => ({ id, label: q.label }))), stale: versions().stale, changedSections: new Set(Object.keys(ch?.sections ?? {}).flatMap(k => { const i = sectionKeys(t).get(k); return i === undefined ? [] : [i]; })) };
+    return { code: country || "Base", base: !country, changed: changedIds(ch), added: new Set((ch?.add ?? []).map(a => a.question.id)), hidden: (ch?.hide ?? []).flatMap(id => was.filter(q => q.id === id).map(q => ({ id, label: q.label }))), stale: versions().stale, changedSections: new Set(Object.keys(ch?.sections ?? {}).flatMap(k => { const i = sectionKeys(t).get(k); return i === undefined ? [] : [i]; })) };
   },
   backSection: si => {
     const file = t.file!, c = currentFile(), key = [...sectionKeys(t)].find(([, i]) => i === si)?.[0];

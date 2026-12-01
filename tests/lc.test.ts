@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRawStream, PDFString, decodePDFRawStream } from "pdf-lib";
 import { FORMATS, buildPdf, dateOptions, extractPdf, isActive, joinDate, type Field, type Values } from "../src/pdf";
-import { SAMPLES } from "../src/demo-applications";
+import { SAMPLES } from "./fixtures/demo-applications";
 import { validateLc } from "../src/form/validate";
 import { LC, LC_SAMPLE } from "../src/lc";
 

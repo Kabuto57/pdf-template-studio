@@ -280,6 +280,29 @@ export function diffForm(base: Template, edited: Template): FormChanges {
   return out;
 }
 
+/** An edit the Studio offers a control for. */
+export type Control =
+  | "section-title" | "section-note" | "section-kind" | "section-page" | "section-buttons" | "section-order" | "section-delete" | "section-new"
+  | "section-half"       // Half width
+  | "question-type" | "question-key" | "question-format"
+  | "question-condition" // a "mandatory when" or "locked until" rule (adding, changing, removing)
+  | "form-settings";     // the form's title, instructions, issuer, form code, checks across answers
+/** What the edit is on: `added` is a question this version added itself (its whole definition is in the file); `signoff` a signature-block section. */
+export interface Target { added?: boolean; signoff?: boolean }
+/**
+ * Whether Base or a country file can hold this edit. The controls use it to switch an edit off, and tests/can-record.test.ts checks it against
+ * what record() really does (diffForm, then merging it back), so the two cannot drift. Everything not listed here (a question's wording,
+ * mandatory No / Always, most characters, options, width, answer box, height, a section's width and minimum height, moving and hiding questions)
+ * is always held.
+ */
+export function canRecord(control: Control, to: Target = {}): boolean {
+  switch (control) {
+    case "section-half": return !to.signoff;
+    case "question-type": case "question-key": case "question-format": case "question-condition": return !!to.added;
+    default: return false;
+  }
+}
+
 /** What a new diff would lose: changes to questions the base does not have (stale) are kept, so they stay listed until someone removes them from the file. */
 export function keepStale(prev: FormChanges, base: Template, next: FormChanges): FormChanges {
   const has = new Set(allFields(base).map(f => f.id));

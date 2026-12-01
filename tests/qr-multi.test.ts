@@ -3,7 +3,7 @@
 // joined in the order their labels say. Payload as lc-form makes it: JSON padded with spaces to n x 2300 bytes, n equal slices.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { SAMPLES, samplePdf } from "../src/demo-applications";
+import { SAMPLES, samplePdf } from "./fixtures/demo-applications";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { codesIn, joinCodes, joinPages, joinResult, MAX_CODES, MAX_PAGE_SIDE, MAX_PDF_PAGES, MAX_RENDER_PIXELS, nextPage, QrRefusal, readDocument, readQr, readPages, renderScale, textPageCodes, type Code } from "../src/qr-read";
 

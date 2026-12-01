@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { LC, LC_SAMPLE } from "../src/lc";
-import { SAMPLES } from "../src/demo-applications";
+import { SAMPLES } from "./fixtures/demo-applications";
 import { toSchema } from "../src/form/schema";
 import { validateLc } from "../src/form/validate";
 import { isActive, isRequired, type Values } from "../src/pdf";
