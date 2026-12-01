@@ -26,7 +26,7 @@ const rule = (r: Rule) =>
 /** Several rules ("any one is enough"): the helpers return lists, so they join with +. */
 const rules = (rs: Rule[]) => (rs.length ? rs.map(rule).join(" + ") : "[]");
 
-const ORDER = ["required", "requiredIf", "activeIf", "max", "format", "cols", "beside", "words", "height"] as const;
+const ORDER = ["required", "requiredIf", "activeIf", "max", "format", "cols", "box", "beside", "words", "height"] as const;
 /** The question options lc-form knows; studio-only ones (placed-by-hand spots) are left out. */
 function question(f: Field) {
   const args = [py(f.id), py(f.label)];

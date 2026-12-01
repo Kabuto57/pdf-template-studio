@@ -56,6 +56,19 @@ def main(lc_form):
     parity["min-height-pair"] = with_min_height([(0, ("width", "half")), (1, ("width", "half")), (0, ("min_height", 500))])
     parity["min-height-break"] = with_min_height([(1, ("min_height", 700))])
 
+    # a question's own answer box width (box=N columns): a text box, a date, a list and a paragraph box narrower than
+    # their cell, with the label beside the box and above it, in a full and in a half section
+    boxed = copy.deepcopy(ex.FORM)
+    for si, sec in enumerate(boxed["sections"]):
+        for q in sec["fields"]:
+            if q["kind"] in ("text", "long", "date", "select"):
+                q["box"] = 3 + si
+    boxed["sections"][0]["fields"][0]["cols"] = 12
+    boxed["sections"][0]["fields"].append({"id": "pick", "label": "Pick one", "kind": "select", "options": ["Alpha", "Beta"], "cols": 6, "box": 2})
+    boxed["sections"][0]["fields"].append({"id": "wide", "label": "A box wider than its cell", "kind": "text", "half": True, "cols": 4, "box": 9})
+    boxed["sections"][1]["width"] = "half"
+    parity["box-width"] = {**lay_out(layout, boxed, ex.DEFAULTS), "form": boxed, "defaults": ex.DEFAULTS}
+
     lists = {}
     lc = importlib.import_module("lc_form")
     for key in ("CURRENCIES", "COUNTRIES", "ISO_COUNTRIES"):

@@ -116,13 +116,14 @@ function layOnce(form: Template, answers: Values, extra: Record<string, number>)
   };
 
   // ---- one question
-  function placeQuestion(q: Field, x: number, w: number, draw: boolean, labelsBeside = false): number {
+  function placeQuestion(q: Field, x: number, w: number, draw: boolean, labelsBeside = false, n = 0): number {
     const answer = answers[q.id];
     const required = isRequired(q, answers), always = required && !!q.required;
     const blank = answer === undefined || answer === "" || answer === false || (Array.isArray(answer) && !answer.length);
     let look: Look = required && blank ? { border: RED, bw: 1.25, bg: WHITE } : { border: INK, bw: 0.75, bg: WHITE };
     if (activeRules(q).length) look = { ...look, bg: null };
     const t0 = top, number = numbers.get(q.id) ?? "", numberW = number ? width(number, LABEL, true) + 4 : 0;
+    const boxW = boxSpan(q, w, n); // the answer box is never wider than this (`box` columns); the whole cell by default
 
     if (q.kind === "check") {
       const lines = wrap(q.label, TEXT, w - 14 - numberW);
@@ -155,7 +156,7 @@ function layOnce(form: Template, answers: Values, extra: Record<string, number>)
         if (number) text(number, x, labelY, LABEL, true, ACCENT);
         text(`${label}:`, x + numberW, labelY, LABEL);
         if (required) text("*", x + numberW + width(`${label}:`, LABEL) + 2, labelY, 8.5, true, RED);
-        placeBox(q, x + labelW + (beside ? BESIDE_GAP : 0), t0 - 1 - BOX, beside || w - labelW, BOX, answer, look, always);
+        placeBox(q, x + labelW + (beside ? BESIDE_GAP : 0), t0 - 1 - BOX, beside || Math.min(w - labelW, boxW), BOX, answer, look, always);
       }
       return beside ? BOX : BOX + 2;
     }
@@ -167,7 +168,7 @@ function layOnce(form: Template, answers: Values, extra: Record<string, number>)
     }
     let y = t0 - 10;
     if (q.kind === "select") {
-      if (draw) placeBox(q, x, y - BOX, w, BOX, answer, look, always);
+      if (draw) placeBox(q, x, y - BOX, boxW, BOX, answer, look, always);
       return 10 + BOX;
     }
     if (hasOptions(q.kind)) {
@@ -184,7 +185,7 @@ function layOnce(form: Template, answers: Values, extra: Record<string, number>)
       return t0 - y + 12;
     }
     const h = q.kind === "long" ? (q.height || 50) + (extra[q.id] ?? 0) : BOX;
-    if (draw) placeBox(q, x, y - h, w, h, answer, look, always);
+    if (draw) placeBox(q, x, y - h, boxW, h, answer, look, always);
     return 10 + h;
   }
 
@@ -223,6 +224,13 @@ function layOnce(form: Template, answers: Values, extra: Record<string, number>)
   }
 
   // ---- measuring
+  /** The widest the answer box may be in a cell w points wide that is n grid columns: `box` columns of that same grid. */
+  const boxSpan = (q: Field, w: number, n: number) => {
+    const b = q.box;
+    if (!b || !n || b >= n || !(q.kind === "text" || q.kind === "long" || q.kind === "date" || q.kind === "select")) return w;
+    const columnW = (w - (n - 1) * COLUMN_GAP) / n;
+    return b * columnW + (b - 1) * COLUMN_GAP;
+  };
   const inlineLabelWidth = (q: Field) => {
     const n = numbers.get(q.id), numberW = n ? width(n, LABEL, true) + 4 : 0;
     return numberW + width(`${safe(q.label)}:`, LABEL) + (q.required || q.requiredIf ? 7 : 0) + 6;
@@ -309,7 +317,7 @@ function layOnce(form: Template, answers: Values, extra: Record<string, number>)
   const labelsBeside = (row: Field[], area: Area) => cells(row, area).every(({ q, w }) => q.kind === "radio" || q.kind === "checks" || canLabelBeside(q, w));
   const rowHeight = (row: Field[], area: Area) => {
     const beside = labelsBeside(row, area);
-    return Math.max(...cells(row, area).map(c => placeQuestion(c.q, c.x, c.w, false, beside)));
+    return Math.max(...cells(row, area).map(c => placeQuestion(c.q, c.x, c.w, false, beside, c.n)));
   };
   const noteLines = (s: Section, area: Area) => (s.note ? wrap(s.note, 7.5, inside(area).w) : []);
   const sectionHeight = (s: Section, area: Area) => {
@@ -356,7 +364,7 @@ function layOnce(form: Template, answers: Values, extra: Record<string, number>)
       if (i > 0) line(inner.x, top + 3, inner.x + inner.w, top + 3, 0.4, RULE);
       const beside = labelsBeside(row, area), placed = cells(row, area);
       for (const c of placed) {
-        const used = placeQuestion(c.q, c.x, c.w, true, beside);
+        const used = placeQuestion(c.q, c.x, c.w, true, beside, c.n);
         out.questions.push({ id: c.q.id, si: index, page, x: c.x, y: top - used, w: c.w, h: used });
       }
       out.rows.push({ si: index, ids: placed.map(c => c.q.id), cols: placed.map(c => c.n), of: area.cols });
