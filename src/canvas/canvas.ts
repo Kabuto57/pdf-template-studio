@@ -62,6 +62,10 @@ const remember = (key: string, v: string) => { try { localStorage.setItem(`cv-${
 let codeOpen = remembered("code") === "1";
 
 const t = () => host.form();
+/** In Base or a country version the edits go into a changes file, which cannot hold everything: what it cannot hold is switched off, with the reason, instead of offered and then undone. */
+const recorded = () => !!host.country?.();
+const whyNot = () => `This can't be changed here (${host.country?.()?.code}): change it in lc-form's form file.`;
+const no = () => (recorded() ? { disabled: true, title: whyNot() } : {});
 const num = (id: string) => { const at = locate(t(), id); return at ? `${at.si + 1}.${at.qi + 1}` : "?"; };
 
 // ---- history
@@ -146,6 +150,11 @@ export function render(keepPanel = false) {
   if (!root.firstChild) build();
   drawPages();
   drawOutline();
+  document.querySelectorAll<HTMLButtonElement>(".cv-kind[data-needs-file]").forEach(b => { // new sections and buttons cannot be saved in Base or a country
+    if (b.dataset.was === undefined) b.dataset.was = b.title;
+    b.disabled = recorded();
+    b.title = recorded() ? whyNot() : b.dataset.was;
+  });
   if (!keepPanel) drawPanel(issues);
   else updateReviewCount(issues);
   if (codeOpen) { showCode(codeText()); markSelection(); }
@@ -203,7 +212,7 @@ function build() {
   const palette = h("div", { className: "cv-palette" },
     h("h2", {}, "Add"),
     h("div", { className: "cv-kinds" }, ...(Object.keys(KINDS) as Kind[]).map(k => paletteItem(KINDS[k], glyph(k), () => newField(k), f => addField(f as Field)))),
-    h("div", { className: "cv-kinds" }, ...NEW_SECTIONS.map(([name, make]) => paletteItem(name, glyph(name), make, s => addSection(s as Section))), buttonItem()),
+    h("div", { className: "cv-kinds" }, ...NEW_SECTIONS.map(([name, make]) => paletteItem(name, glyph(name), make, s => addSection(s as Section), true)), buttonItem()),
   );
   root.classList.toggle("code-open", codeOpen);
   root.replaceChildren(
@@ -271,13 +280,14 @@ function zoomAndPan(scroll: HTMLElement) {
 /** The Button item: drop it on a section (or click it) to add a button row to that section. */
 function buttonItem() {
   const b = h("button", { type: "button", className: "cv-kind", title: "Add a button (Check form, Reset form, Generate QR Code or Print Form) to a section. Drag it onto a section, or click it to add it to the selected one." }, glyph("Button"), h("span", {}, "Button"));
-  b.onpointerdown = e => startDrag(e, b, { kind: "button" }, "Button", () => addButton());
+  b.setAttribute("data-needs-file", "");
+  b.onpointerdown = e => { if (!(b as HTMLButtonElement).disabled) startDrag(e, b, { kind: "button" }, "Button", () => addButton()); };
   return b;
 }
 
-function paletteItem(name: string, icon: SVGElement, make: () => Field | Section, add: (x: Field | Section) => void) {
-  const b = h("button", { type: "button", className: "cv-kind", title: `Add: ${name}. Or drag it onto the page.` }, icon, h("span", {}, name));
-  b.onpointerdown = e => startDrag(e, b, { kind: "new", make }, name, () => add(make()));
+function paletteItem(name: string, icon: SVGElement, make: () => Field | Section, add: (x: Field | Section) => void, needsFile = false) {
+  const b = h("button", { type: "button", className: "cv-kind", title: `Add: ${name}. Or drag it onto the page.`, ...(needsFile ? { "data-needs-file": "" } : {}) }, icon, h("span", {}, name));
+  b.onpointerdown = e => { if (!(b as HTMLButtonElement).disabled) startDrag(e, b, { kind: "new", make }, name, () => add(make())); };
   return b;
 }
 
@@ -317,7 +327,7 @@ function drawPages() {
       const band = hit("cv-band", s.x, s.y + s.h - BAND, s.w, BAND, { "data-si": String(s.si), title: `Section ${s.si + 1}: drag to move` });
       if (locked.has(sLock(s.si))) { box.classList.add("locked"); band.classList.add("locked"); }
       box.onpointerdown = e => { if (e.target === box) { e.stopPropagation(); select({ si: s.si }); } };
-      band.ondblclick = () => inlineEdit(ov, s.x, s.y + s.h - BAND, s.w, BAND, t().sections[s.si]?.title ?? "", v => { const sec = t().sections[s.si]; if (sec && v !== sec.title) renameSection(sec, v); });
+      band.ondblclick = () => !recorded() && inlineEdit(ov, s.x, s.y + s.h - BAND, s.w, BAND, t().sections[s.si]?.title ?? "", v => { const sec = t().sections[s.si]; if (sec && v !== sec.title) renameSection(sec, v); });
       band.onpointerdown = e => startDrag(e, band, { kind: "section", si: s.si }, t().sections[s.si].title, () => select({ si: s.si }));
       ov.append(box, band);
     }
@@ -455,7 +465,7 @@ const hasBox = (f: Field) => f.kind === "text" || f.kind === "long" || f.kind ==
 // Plain words for the numbers the canvas shows (the toolbar at rest, and the label while dragging).
 const widthSay = (n: number | string, of: number) => {
   const k = Number(n), name = k === of ? "whole row " : k * 2 === of ? "half the row " : k * 3 === of ? "a third of the row " : k * 4 === of ? "a quarter of the row " : "";
-  return `Width: ${name}(${n} of ${of})`;
+  return name ? `Width: ${name}(${n} of ${of} columns)` : `Width: ${n} of ${of} columns`;
 };
 const boxSay = (m: number, n: number | string, fills: boolean) => (fills ? "Answer box: full width" : `Answer box: ${m} of ${n} columns`);
 const charsSay = (f: Field) => (f.max ? `Up to ${f.max} characters` : "No limit on characters");
@@ -510,7 +520,7 @@ function drawHandles() {
 /** The selection's toolbar (docked above the pages). */
 function toolbar() {
   const f = sel!.id ? locate(t(), sel!.id)?.field : undefined, s = t().sections[sel!.si], free = !isLocked(sel);
-  const stat = h("span", { className: "cv-stat", id: "cvStat" }, statText());
+  const stat = h("span", { className: "cv-stat", id: "cvStat", title: statText() }, statText());
   const btn = (label: string, title: string, onclick: () => void, extra: Record<string, unknown> = {}) => h("button", { type: "button", title, onclick, ...extra }, label);
   const lockBtn = btn(free ? "Lock" : "Unlock", free ? "Lock: stop it being moved or resized in the Studio (not saved in the form)" : "Unlock it", () => toggleLock(sel!), { "aria-pressed": String(!free) });
   const num = (label: string, value: string, placeholder: string, set: (n: number) => void, extra: Record<string, string> = {}) =>
@@ -524,8 +534,8 @@ function toolbar() {
       ...(hasBox(f) ? [h("label", { className: "cv-tf" }, "Answer box", h("select", { "aria-label": "Answer box length", disabled: !free, onchange: (e: Event) => { const v = parseInt((e.target as HTMLSelectElement).value, 10); edit(() => { if (v) f.box = v; else delete f.box; }); } },
         h("option", { value: "0", selected: !f.box }, "Full width"), ...Array.from({ length: Math.max(0, n - 1) }, (_, i) => h("option", { value: String(i + 1), selected: f.box === i + 1 }, `${i + 1} of ${n} columns`))))] : []),
       ...(f.kind === "text" || f.kind === "long" ? [num("Most characters", f.max ? String(f.max) : "", "no limit", v => edit(() => { if (v > 0) f.max = v; else delete f.max; }), { min: "1" })] : []),
-      btn("Condition", "Click, on the page, the question this one waits on", () => startPick(f.id)),
-      btn("Mandatory", "Mandatory: always", () => edit(() => { if (f.required) delete f.required; else { f.required = true; delete f.requiredIf; } }), { "aria-pressed": String(!!f.required) }),
+      btn("Condition", "Click, on the page, the question this one waits on", () => startPick(f.id), no()),
+      btn("Mandatory", "Mandatory: always", () => edit(() => { if (f.required) delete f.required; else { f.required = true; delete f.requiredIf; } }), { "aria-pressed": String(!!f.required), ...(f.requiredIf?.length ? no() : {}) }),
       btn("Duplicate", "Duplicate (Ctrl/Cmd+D)", duplicate), lockBtn,
       btn("Up", "Move earlier (Alt+Up)", () => free && nudge(-1)), btn("Down", "Move later (Alt+Down)", () => free && nudge(1)),
       btn("Delete", "Delete (Delete key)", deleteSelection, { className: "danger" }));
@@ -534,10 +544,10 @@ function toolbar() {
       h("label", { className: "cv-tf" }, "Width", h("select", { "aria-label": "Section width", disabled: !free || !!s.signoff, onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; edit(() => { if (v) s.width = v as Section["width"]; else delete s.width; }); } },
         h("option", { value: "", selected: !s.width }, "Auto"), h("option", { value: "half", selected: s.width === "half" }, "Half"), h("option", { value: "full", selected: s.width === "full" }, "Full"))),
       num("Minimum height", s.min_height ? String(s.min_height) : "", "fits", v => edit(() => { const m = minHeightFor(v, contentHeight(sel!.si) ?? 0); if (m) s.min_height = m; else delete s.min_height; }), { step: "5", min: "0" }),
-      h("label", { className: "cv-tf" }, "Title", h("input", { type: "text", value: s.title, "aria-label": "Section title", onchange: (e: Event) => { const v = (e.target as HTMLInputElement).value; if (v !== s.title) renameSection(s, v); } })),
+      h("label", { className: "cv-tf" }, "Title", h("input", { type: "text", value: s.title, "aria-label": "Section title", ...no(), onchange: (e: Event) => { const v = (e.target as HTMLInputElement).value; if (v !== s.title) renameSection(s, v); } })),
       lockBtn,
-      btn("Up", "Move earlier (Alt+Up)", () => free && nudge(-1)), btn("Down", "Move later (Alt+Down)", () => free && nudge(1)),
-      btn("Delete", "Delete section", deleteSelection, { className: "danger" }));
+      btn("Up", "Move earlier (Alt+Up)", () => free && nudge(-1), no()), btn("Down", "Move later (Alt+Down)", () => free && nudge(1), no()),
+      btn("Delete", "Delete section", deleteSelection, { className: "danger", ...no() }));
   }
   const bar = h("div", { className: "cv-float" }, ...parts);
   bar.onpointerdown = e => e.stopPropagation();
@@ -718,7 +728,7 @@ function startDrag(e: PointerEvent, el: HTMLElement, what: Dragged, name: string
   e.stopPropagation();
   const x0 = e.clientX, y0 = e.clientY;
   let ghost: HTMLElement | undefined, drop: Drop | number | undefined;
-  const stuck = (what.kind === "field" && locked.has(qLock(what.id))) || (what.kind === "section" && locked.has(sLock(what.si)));
+  const stuck = (what.kind === "field" && locked.has(qLock(what.id))) || (what.kind === "section" && (recorded() || locked.has(sLock(what.si))));
   el.setPointerCapture(e.pointerId);
   el.onpointermove = ev => {
     if (stuck) return; // locked: a click selects, a drag does nothing
@@ -866,7 +876,7 @@ function outlineSection(si: number) {
 function treeDrag(e: PointerEvent, btn: HTMLElement, what: Dragged, name: string, click: () => void) {
   if (e.button !== 0) return;
   e.preventDefault();
-  const x0 = e.clientX, y0 = e.clientY, stuck = what.kind === "field" ? locked.has(qLock(what.id)) : what.kind === "section" && locked.has(sLock(what.si));
+  const x0 = e.clientX, y0 = e.clientY, stuck = what.kind === "field" ? locked.has(qLock(what.id)) : what.kind === "section" && (recorded() || locked.has(sLock(what.si)));
   let ghost: HTMLElement | undefined, drop: Drop | number | undefined;
   const clear = () => document.querySelectorAll(".cv-row.drop-before, .cv-row.drop-after").forEach(r => r.classList.remove("drop-before", "drop-after"));
   btn.setPointerCapture(e.pointerId);
@@ -926,17 +936,17 @@ function textBox(label: string, value: string, set: (v: string) => void, opts: {
     oninput: (e: Event) => { if (!typing) { snapshot(); typing = true; } set((e.target as HTMLInputElement).value); host.changed(); render(true); },
     onblur: () => { typing = false; if (opts.settle) input.value = opts.settle(); },
   });
-  return h("label", { className: "cv-field" }, h("span", {}, label), input, opts.hint ? h("small", {}, opts.hint) : "");
+  return h("label", { className: "cv-field", ...(opts.off && recorded() ? { title: whyNot() } : {}) }, h("span", {}, label), input, opts.hint ? h("small", {}, opts.hint) : "");
 }
 /** A row of buttons, one pressed: picks one of a few values. */
-function segmented<V>(label: string, choices: [string, V][], value: V, set: (v: V) => void, hint?: string, off = false) {
+function segmented<V>(label: string, choices: [string, V][], value: V, set: (v: V) => void, hint?: string, off: boolean | ((v: V) => boolean) = false) {
   return h("div", { className: "cv-field" }, h("span", {}, label),
     h("div", { className: "cv-seg", role: "radiogroup", "aria-label": label }, ...choices.map(([name, v]) =>
-      h("button", { type: "button", role: "radio", "aria-checked": String(v === value), disabled: off, onclick: () => v !== value && set(v) }, name))),
+      h("button", { type: "button", role: "radio", "aria-checked": String(v === value), disabled: typeof off === "function" ? off(v) : off, onclick: () => v !== value && set(v) }, name))),
     hint ? h("small", {}, hint) : "");
 }
-const tickBox = (label: string, on: boolean, set: (v: boolean) => void, hint?: string) =>
-  h("label", { className: "cv-tick" }, h("input", { type: "checkbox", checked: on, onchange: (e: Event) => set((e.target as HTMLInputElement).checked) }), h("span", {}, label, hint ? h("small", {}, hint) : ""));
+const tickBox = (label: string, on: boolean, set: (v: boolean) => void, hint?: string, off = false) =>
+  h("label", { className: "cv-tick", ...(off ? { title: whyNot() } : {}) }, h("input", { type: "checkbox", checked: on, disabled: off, onchange: (e: Event) => set((e.target as HTMLInputElement).checked) }), h("span", {}, label, hint ? h("small", {}, hint) : ""));
 const group = (title: string, ...kids: (Node | string)[]) => h("section", { className: "cv-group" }, h("h3", {}, title), ...kids);
 
 function formPanel(): Node[] {
@@ -949,12 +959,12 @@ function formPanel(): Node[] {
       ...cv.hidden.map(q => h("div", { className: "cv-inline" }, h("small", {}, `Hidden: ${q.label}`), backButton(q.id, "Show again"))))] : []),
     h("p", { className: "cv-lead" }, "Nothing selected: these are the form's own settings. Click a question or a section heading on the page to change it."),
     group("Form",
-      textBox("Title", f.title, v => { f.title = v; }),
-      textBox("Instructions under the title", f.note ?? "", v => { f.note = v; }, { long: true }),
-      textBox("Issuer, at the top of every page", f.issuer ?? "", v => { f.issuer = v || undefined; }),
-      textBox("Form code, in the header and footer", f.formCode ?? "", v => { f.formCode = v || undefined; }, { hint: "e.g. Form LC-01 · v1.0 · Nov 2026. The code and version also go into the QR code." }),
+      textBox("Title", f.title, v => { f.title = v; }, { off: recorded() }),
+      textBox("Instructions under the title", f.note ?? "", v => { f.note = v; }, { long: true, off: recorded() }),
+      textBox("Issuer, at the top of every page", f.issuer ?? "", v => { f.issuer = v || undefined; }, { off: recorded() }),
+      textBox("Form code, in the header and footer", f.formCode ?? "", v => { f.formCode = v || undefined; }, { hint: "e.g. Form LC-01 · v1.0 · Nov 2026. The code and version also go into the QR code.", off: recorded() }),
     ),
-    group("Checks across answers", ...checksEditor()),
+    ...(recorded() ? [] : [group("Checks across answers", ...checksEditor())]), // (checks are part of lc-form's form file)
   ];
 }
 
@@ -992,13 +1002,13 @@ function sectionPanel(s: Section, si: number): Node[] {
   return [
     h("p", { className: "cv-crumb" }, `Section ${si + 1}`),
     group("Section",
-      textBox("Title", s.title, v => { const had = locked.delete(sLock(si)); s.title = v; if (had) locked.add(sLock(si)); }),
-      textBox("Note under the heading", s.note ?? "", v => { s.note = v || undefined; }, { long: true, hint: "A note makes the section full width." }),
+      textBox("Title", s.title, v => { const had = locked.delete(sLock(si)); s.title = v; if (had) locked.add(sLock(si)); }, { off: recorded() }),
+      textBox("Note under the heading", s.note ?? "", v => { s.note = v || undefined; }, { long: true, hint: "A note makes the section full width.", off: recorded() }),
       segmented("Kind", [["Questions", "plain"], ["Bank use only", "bank"], ["Signature block", "sign"]], kind, v => edit(() => {
         delete s.bankOnly; delete s.signoff;
         if (v === "bank") s.bankOnly = true;
         if (v === "sign") { s.signoff = true; if (s.width === "half") delete s.width; }
-      })),
+      }), undefined, recorded()),
     ),
     ...(host.country?.()?.changedSections.has(si) ? [group(host.country!()!.base ? "Base" : `Country version ${host.country!()!.code}`, h("p", { className: "cv-lead" }, "This section's width or minimum height differs from the form it is built on."),
       h("button", { type: "button", className: "cv-small", onclick: () => backSection(si) }, host.country!()!.base ? "Back to lc-form" : "Back to base"))] : []),
@@ -1006,7 +1016,7 @@ function sectionPanel(s: Section, si: number): Node[] {
       ...(isLocked({ si }) ? [h("p", { className: "cv-locknote" }, "Locked: unlock it (outline or toolbar) to change its width, height or place.")] : []),
       segmented("Width", [["Auto", undefined], ["Full", "full"], ["Half", "half"]] as [string, Section["width"]][], s.width, v => edit(() => { if (v) s.width = v; else delete s.width; }),
         "Auto: two short sections of similar height sit side by side. Half: always half the page (two halves in a row pair up).", isLocked({ si })),
-      tickBox("Start on a new page", !!s.new_page, v => edit(() => { if (v) s.new_page = true; else delete s.new_page; })),
+      tickBox("Start on a new page", !!s.new_page, v => edit(() => { if (v) s.new_page = true; else delete s.new_page; }), undefined, recorded()),
       textBox("Minimum height (points)", s.min_height ? String(s.min_height) : "", v => {
         const n = minHeightFor(Number(v), contentHeight(si) ?? 0); // the same rule as the drag
         if (n) s.min_height = n; else delete s.min_height;
@@ -1017,12 +1027,12 @@ function sectionPanel(s: Section, si: number): Node[] {
       ...(Object.entries(BUTTONS) as [ButtonName, string][]).map(([name, caption]) => tickBox(caption, !!s.buttons?.includes(name), on => edit(() => {
         const next = (Object.keys(BUTTONS) as ButtonName[]).filter(b => (b === name ? on : s.buttons?.includes(b)));
         if (next.length) s.buttons = next; else delete s.buttons;
-      })))),
+      }), undefined, recorded()))),
     h("div", { className: "cv-actions" },
       h("button", { type: "button", onclick: () => addField(newField("text")) }, "Add a question"),
-      h("button", { type: "button", disabled: si === 0 || isLocked({ si }), onclick: () => edit(f => { [f.sections[si - 1], f.sections[si]] = [f.sections[si], f.sections[si - 1]]; sel = { si: si - 1 }; }) }, "Move up"),
-      h("button", { type: "button", disabled: si === t().sections.length - 1 || isLocked({ si }), onclick: () => edit(f => { [f.sections[si + 1], f.sections[si]] = [f.sections[si], f.sections[si + 1]]; sel = { si: si + 1 }; }) }, "Move down"),
-      h("button", { type: "button", className: "danger", onclick: () => deleteSelection() }, "Delete section"),
+      h("button", { type: "button", disabled: si === 0 || isLocked({ si }), ...no(), onclick: () => edit(f => { [f.sections[si - 1], f.sections[si]] = [f.sections[si], f.sections[si - 1]]; sel = { si: si - 1 }; }) }, "Move up"),
+      h("button", { type: "button", disabled: si === t().sections.length - 1 || isLocked({ si }), ...no(), onclick: () => edit(f => { [f.sections[si + 1], f.sections[si]] = [f.sections[si], f.sections[si + 1]]; sel = { si: si + 1 }; }) }, "Move down"),
+      h("button", { type: "button", className: "danger", ...no(), onclick: () => deleteSelection() }, "Delete section"),
     ),
   ];
 }
@@ -1045,7 +1055,7 @@ function questionPanel(f: Field): Node[] {
         if (key) key.value = f.id;
       }, { long: f.label.length > 60, id: "cvLabel" }),
       h("label", { className: "cv-field" }, h("span", {}, "Answer type"),
-        h("select", { onchange: (e: Event) => edit(() => {
+        h("select", { ...no(), onchange: (e: Event) => edit(() => {
           f.kind = (e.target as HTMLSelectElement).value as Kind;
           if (hasOptions(f.kind) && !f.options?.length) f.options = [...SAMPLE_OPTIONS];
           if (!hasOptions(f.kind)) delete f.options;
@@ -1060,7 +1070,7 @@ function questionPanel(f: Field): Node[] {
       f.kind === "text" || f.kind === "long" ? h("div", { className: "cv-inline cv-two" },
         h("label", { className: "cv-field" }, h("span", {}, "Most characters"), h("input", { type: "number", min: "1", value: f.max ?? "", placeholder: "35",
           onchange: (e: Event) => edit(() => { const v = parseInt((e.target as HTMLInputElement).value, 10); if (v > 0) f.max = v; else delete f.max; }) })),
-        f.kind === "text" ? h("label", { className: "cv-field" }, h("span", {}, "Format"), h("select", { onchange: (e: Event) => edit(() => { const v = (e.target as HTMLSelectElement).value; if (v) f.format = v as Field["format"]; else delete f.format; }) },
+        f.kind === "text" ? h("label", { className: "cv-field" }, h("span", {}, "Format"), h("select", { ...no(), onchange: (e: Event) => edit(() => { const v = (e.target as HTMLSelectElement).value; if (v) f.format = v as Field["format"]; else delete f.format; }) },
           h("option", { value: "" }, "Any text"), ...Object.keys(FORMATS).map(k => h("option", { value: k, selected: f.format === k }, FORMAT_NAMES[k] ?? k)))) : "",
       ) : h("p", { className: "cv-lead" }, "Nothing to limit for this answer type."),
     ),
@@ -1077,7 +1087,7 @@ function questionPanel(f: Field): Node[] {
 }
 
 function keyBox(f: Field) {
-  const input = h("input", { value: f.id, id: "cvKey", className: "mono", spellcheck: false, "aria-describedby": "cvKeyHint",
+  const input = h("input", { value: f.id, id: "cvKey", className: "mono", spellcheck: false, "aria-describedby": "cvKeyHint", ...no(),
     onchange: (e: Event) => {
       const want = (e.target as HTMLInputElement).value.trim();
       const id = uniqueId(t(), want || f.label, f);
@@ -1135,14 +1145,14 @@ function conditionList(f: Field): Node[] {
   const items = (["requiredIf", "activeIf"] as const).flatMap(key => (f[key] ?? []).map((r, i) =>
     h("li", {},
       h("span", {}, h("strong", {}, key === "requiredIf" ? "Mandatory when " : "Unlocked when "), sayRule(r, locate(t(), r.field)?.field, num(r.field))),
-      h("button", { type: "button", className: "cv-x", title: "Remove this condition", "aria-label": "Remove this condition", onclick: () => edit(() => {
+      h("button", { type: "button", className: "cv-x", title: "Remove this condition", "aria-label": "Remove this condition", ...no(), onclick: () => edit(() => {
         f[key]!.splice(i, 1);
         if (!f[key]!.length && key === "requiredIf") delete f.requiredIf;
         if (!f[key]?.length && key === "activeIf") delete f.activeIf;
       }) }, "×"))));
   return [
     items.length ? h("ul", { className: "cv-conds" }, ...items) : h("p", { className: "cv-lead" }, f.required ? "Always mandatory." : "No conditions: always optional and open."),
-    h("button", { type: "button", className: "primary cv-pick", disabled: allFields(t()).length < 2, onclick: () => startPick(f.id) }, "Add a condition: click the question on the page"),
+    h("button", { type: "button", className: "primary cv-pick", disabled: allFields(t()).length < 2, ...no(), onclick: () => startPick(f.id) }, "Add a condition: click the question on the page"),
   ];
 }
 
@@ -1155,8 +1165,8 @@ function mandatoryEditor(f: Field): Node[] {
       if (v !== "when") delete f.requiredIf;
       if (v === "always") f.required = true;
       if (v === "when" && !f.requiredIf?.length && allFields(t()).length > 1) f.requiredIf = [defaultRule(nearestTrigger(f))];
-    }), mode === "when" ? "Mandatory, outlined in red, only while a condition holds." : mode === "always" ? "Marked * and outlined in red until answered." : undefined),
-    ...(mode === "when" ? [h("details", { className: "cv-lists" }, h("summary", {}, "Edit with lists"), ...ruleRows(f, "requiredIf"))] : []),
+    }), mode === "when" ? "Mandatory, outlined in red, only while a condition holds." : mode === "always" ? "Marked * and outlined in red until answered." : undefined, v => recorded() && v !== mode && (v === "when" || mode === "when")),
+    ...(mode === "when" && !recorded() ? [h("details", { className: "cv-lists" }, h("summary", {}, "Edit with lists"), ...ruleRows(f, "requiredIf"))] : []),
   ];
 }
 
@@ -1169,8 +1179,8 @@ function lockEditor(f: Field): Node[] {
       if (v === "rule") delete f.activeIf;
       if (v === "open") { if (lockedByRule) f.activeIf = []; else delete f.activeIf; }
       if (v === "when") f.activeIf = [defaultRule(nearestTrigger(f))];
-    }), mode === "rule" ? "Greyed out and locked until its mandatory condition holds." : mode === "when" ? "Greyed out and locked until a condition holds; optional once open." : undefined),
-    ...(mode === "when" ? [h("details", { className: "cv-lists" }, h("summary", {}, "Edit with lists"), ...ruleRows(f, "activeIf"))] : []),
+    }), mode === "rule" ? "Greyed out and locked until its mandatory condition holds." : mode === "when" ? "Greyed out and locked until a condition holds; optional once open." : undefined, recorded()),
+    ...(mode === "when" && !recorded() ? [h("details", { className: "cv-lists" }, h("summary", {}, "Edit with lists"), ...ruleRows(f, "activeIf"))] : []),
   ];
 }
 
@@ -1210,7 +1220,7 @@ function backSection(si: number) {
 const backButton = (id: string, label = host.country?.()?.base ? "Back to lc-form" : "Back to base") => h("button", { type: "button", className: "cv-small", onclick: () => backToBase(id) }, label);
 
 function deleteSelection() {
-  if (!sel) return;
+  if (!sel || (!sel.id && recorded())) return; // a section cannot be deleted in Base or a country
   const s = sel;
   edit(f => {
     if (s.id) removeField(f, s.id);
@@ -1228,6 +1238,7 @@ function duplicate() {
 function nudge(by: 1 | -1) {
   if (!sel || isLocked(sel)) return;
   if (!sel.id) {
+    if (recorded()) return; // sections keep their order in Base and country versions
     const j = sel.si + by;
     if (j < 0 || j >= t().sections.length) return;
     const si = sel.si;
