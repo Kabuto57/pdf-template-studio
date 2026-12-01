@@ -291,7 +291,9 @@ export type Control =
 export interface Target { added?: boolean; signoff?: boolean }
 /**
  * Whether Base or a country file can hold this edit. The controls use it to switch an edit off, and tests/can-record.test.ts checks it against
- * what record() really does (diffForm, then merging it back), so the two cannot drift. Everything not listed here (a question's wording,
+ * what record() really does (diffForm, then merging it back), so the two cannot drift. It is never looser than record(): everything record()
+ * refuses is switched off. It is deliberately a little stricter in one place: renaming a base question's key that nothing waits on would be held
+ * (as hide + add), but the key stays off for base questions, because that is a different question, not a rename. Everything not listed here (a question's wording,
  * mandatory No / Always, most characters, options, width, answer box, height, a section's width and minimum height, moving and hiding questions)
  * is always held.
  */

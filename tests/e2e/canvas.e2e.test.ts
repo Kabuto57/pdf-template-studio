@@ -560,6 +560,7 @@ describe.skipIf(!browser)("direct editing on the canvas in Chromium", { timeout:
     expect(await refused(page)).toBe(false);
     expect(await saved(page, "studio-base")).toContain('"tolerance_plus":{"required":true}');
     expect(await page.locator('.cv-panel [aria-label="Mandatory"] button:text-is("When…")').isDisabled()).toBe(true); // a new condition
+    expect(await page.locator('.cv-panel [aria-label="Mandatory"] button:text-is("When…")').getAttribute("title")).toContain("lc-form's form file");
     // type, key, format of a base question: off
     await pick(page, "applicant_town");
     expect(await page.locator(type).isDisabled()).toBe(true);
@@ -580,6 +581,8 @@ describe.skipIf(!browser)("direct editing on the canvas in Chromium", { timeout:
     await band.scrollIntoViewIfNeeded();
     await band.click();
     expect(await page.locator('.cv-panel [aria-label="Width"] button:text-is("Half")').isDisabled()).toBe(true);
+    expect(await page.locator('.cv-panel [aria-label="Width"] button:text-is("Half")').getAttribute("title")).toContain("lc-form's form file"); // the reason it is off
+    expect(await page.locator('.cv-panel [aria-label="Width"] button:text-is("Full")').getAttribute("title")).toBeNull(); // an enabled one has none
     expect(await page.locator('.cv-panel [aria-label="Width"] button:text-is("Full")').isDisabled()).toBe(false);
   });
 

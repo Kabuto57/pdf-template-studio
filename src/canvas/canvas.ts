@@ -948,7 +948,8 @@ function textBox(label: string, value: string, set: (v: string) => void, opts: {
 function segmented<V>(label: string, choices: [string, V][], value: V, set: (v: V) => void, hint?: string, off: boolean | ((v: V) => boolean) = false) {
   return h("div", { className: "cv-field" }, h("span", {}, label),
     h("div", { className: "cv-seg", role: "radiogroup", "aria-label": label }, ...choices.map(([name, v]) =>
-      h("button", { type: "button", role: "radio", "aria-checked": String(v === value), disabled: typeof off === "function" ? off(v) : off, onclick: () => v !== value && set(v) }, name))),
+      { const no = typeof off === "function" ? off(v) : off; // a disabled choice says why
+        return h("button", { type: "button", role: "radio", "aria-checked": String(v === value), disabled: no, ...(no ? { title: recorded() ? whyNot() : "Locked: unlock it first." } : {}), onclick: () => v !== value && set(v) }, name); })),
     hint ? h("small", {}, hint) : "");
 }
 const tickBox = (label: string, on: boolean, set: (v: boolean) => void, hint?: string, off = false) =>

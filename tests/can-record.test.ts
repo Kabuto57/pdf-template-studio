@@ -47,7 +47,7 @@ const ROWS: Row[] = [
   { control: "form-settings", on: "the form", target: {}, base: LC, make: edit(LC, t => { t.issuer = "Another issuer"; }) },
 ];
 
-describe("canRecord: a control is switched off exactly when its edit would be refused", () => {
+describe("canRecord: a control is switched off whenever its edit would be refused (and the rows below are exactly the edits where it also allows what is held)", () => {
   it("the added question on its own is held (so the added rows below test only their own edit)", () => expect(held(LC, withAdded())).toBe(true));
   for (const r of ROWS) it(`${r.control} on ${r.on}`, () => expect(canRecord(r.control, r.target), "canRecord").toBe(held(r.base, r.make())));
 
