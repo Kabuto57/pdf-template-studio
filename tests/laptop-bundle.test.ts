@@ -96,7 +96,7 @@ describe("laptop bundle", () => {
   });
 
   it.skipIf(!PY)("a missing part, a cut-short part and a misnamed part are named", () => {
-    const parts = committed();
+    const parts = gen.buildParts(gen.repoFiles(), 300_000) as Part[]; // however many parts the real bundle has, test with several
     expect(parts.length).toBeGreaterThan(2);
     let r = unpack(folder([parts[0], parts[2]]));
     expect(r.err).toContain("studio-part-2.txt is missing");
