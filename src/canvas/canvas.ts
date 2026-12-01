@@ -698,12 +698,14 @@ function startDrag(e: PointerEvent, el: HTMLElement, what: Dragged, name: string
     const section = what.kind === "section" || (what.kind === "new" && isSectionMaker(what.make));
     drop = section ? sectionDropAt(ev) : fieldDropAt(ev);
     showDrop(drop);
+    dragGuides(drop, what.kind === "field" ? what.id : undefined);
     autoScroll(ev);
   };
   el.onpointerup = el.onpointercancel = ev => {
     el.onpointermove = el.onpointerup = el.onpointercancel = null;
     ghost?.remove();
     showDrop(undefined);
+    showGuides(0, [], []);
     document.querySelectorAll(".cv-sec.target").forEach(x => x.classList.remove("target"));
     if (!ghost) return click();
     if (ev.type === "pointercancel" || drop === undefined) return;
@@ -748,6 +750,15 @@ function sectionDropAt(ev: PointerEvent): number | undefined {
   const s = laid.sections.find(s => s.page === at.page && at.x >= s.x && at.x <= s.x + s.w && at.y >= s.y - 3 && at.y <= s.y + s.h + 3);
   if (!s) return undefined;
   return s.si + (at.y < s.y + s.h / 2 ? 1 : 0);
+}
+
+/** While a question is dragged: a guide where the drop place lines up with another box's edge or the section's centre or edge. */
+function dragGuides(drop: Drop | number | undefined, id?: string) {
+  showGuides(0, [], []);
+  if (!laid || typeof drop !== "object") return;
+  const { xs } = targets(laid.questions.filter(q => q.page === drop.page && q.id !== id), laid.sections.filter(x => x.page === drop.page));
+  const g = xs.find(x => Math.abs(x - (drop.vertical ? drop.x + 1 : drop.x)) <= 2.5);
+  if (g !== undefined) showGuides(drop.page, [g], []);
 }
 
 function showDrop(drop: Drop | number | undefined) {

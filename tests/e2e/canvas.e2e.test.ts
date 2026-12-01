@@ -152,6 +152,31 @@ describe.skipIf(!browser)("direct editing on the canvas in Chromium", { timeout:
     await page.waitForFunction(() => document.querySelector('.cv-sec[data-si="1"]')?.getAttribute("title") !== "Guarantee value");
   });
 
+  it("guides appear while resizing and while dragging, and go when it is let go", async () => {
+    const { page } = await open();
+    await pick(page, "applicant_town");
+    expect(await page.locator(".cv-guide").count()).toBe(0);
+    await dragBy(page, ".cv-handle.e", 400, 0, false); // to the section's right edge: lines up with it
+    expect(await page.locator(".cv-guide.v").count()).toBeGreaterThan(0);
+    await page.mouse.up();
+    expect(await page.locator(".cv-guide").count()).toBe(0);
+    // a section's bottom edge lines up with the section next to it
+    await page.locator('.cv-band[data-si="3"]').click();
+    await dragBy(page, ".cv-handle.s", 0, 4, false);
+    await page.mouse.up();
+    // dragging a question: a guide where it would land lines up with the column edges above
+    await page.locator('.cv-band[data-si="0"]').scrollIntoViewIfNeeded();
+    const from = await centre(page, '.cv-q[data-id="applicant_email"]'), to = await centre(page, '.cv-q[data-id="applicant_tel"]');
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x - 60, to.y, { steps: 8 });
+    await page.mouse.move(to.x - 20, to.y, { steps: 8 });
+    const during = await page.locator(".cv-guide").count();
+    await page.mouse.up();
+    expect(during).toBeGreaterThan(0);
+    expect(await page.locator(".cv-guide").count()).toBe(0);
+  });
+
   it.skipIf(!SHOTS)("screenshots of a selected question and a selected section", async () => {
     const { page } = await open();
     mkdirSync(SHOTS!, { recursive: true });
