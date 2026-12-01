@@ -19,7 +19,7 @@ function tokens(src: string): Tok[] {
   const ESC: Record<string, string> = { n: "\n", t: "\t", r: "\r", "\\": "\\", '"': '"', "'": "'", "\n": "" };
   while (i < src.length) {
     const c = src[i];
-    if (c === "\n") { line++; i++; continue; }
+    if (c === "\n") { line++; i++; carried = false; continue; } // a line break not right after a backslash ends the carrying on
     if (/\s/.test(c)) { i++; continue; }
     if (c === "#") { while (i < src.length && src[i] !== "\n") i++; continue; }
     if (c === "\\" && src[i + 1] === "\n") { i += 2; line++; carried = true; continue; } // a line carried on
@@ -49,7 +49,7 @@ function tokens(src: string): Tok[] {
       i = j + end.length;
       continue;
     }
-    if ("()[]{},=:+.-*".includes(c)) { out.push({ t: "p", v: c, line }); i++; continue; }
+    if ("()[]{},=:+.-*!<>".includes(c)) { out.push({ t: "p", v: c, line }); i++; continue; }
     fail(`unexpected "${c}"`);
   }
   return all;

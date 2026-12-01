@@ -91,4 +91,14 @@ describe("an assert guard in a form file (lc_form.py checks its ISO_COUNTRIES li
     const t = readFormFile(`L = ["a"]\nassert sorted(L, key=len) == L\nassert (len(L) == 1 and\n  L)\n${FORM}`).template;
     expect(t.title).toBe("x");
   });
+  it("reads a comparison with != (and < >) inside an assert", async () => {
+    const { readFormFile } = await import("../src/canvas/read-form-file");
+    const t = readFormFile(`L = ["a", "b"]\nassert L[0] != L[1]\nassert len(L) < 3 and len(L) > 1\n${FORM}`).template;
+    expect(t.title).toBe("x");
+  });
+  it("ends an assert whose last line ends in a backslash when a blank line follows (Python does)", async () => {
+    const { readFormFile } = await import("../src/canvas/read-form-file");
+    // the statement ends at the blank line, so the name on the next line is read as a statement of its own (and refused), not swallowed by the assert
+    expect(() => readFormFile(`assert True and \\\n\nfor q in y:\n  pass\n${FORM}`)).toThrow(/Line 3: "for" is not supported/);
+  });
 });
