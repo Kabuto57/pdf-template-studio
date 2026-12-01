@@ -539,7 +539,7 @@ mountCanvas(canvas, {
 });
 
 /** Remembers the selected file (this browser) and drops what was merged from the old one. */
-function store(c: CountryFile) { if (country) saveCountry(c); else saveBase(c); merged = baseMerged = undefined; paintCountries(); }
+function store(c: CountryFile) { downloaded.delete(country); if (country) saveCountry(c); else saveBase(c); merged = baseMerged = undefined; paintCountries(); }
 /** The form on screen becomes `next`, changed in place (the canvas holds this object). */
 function replace(next: Template) {
   const form = t as unknown as Record<string, unknown>;
@@ -560,9 +560,8 @@ function record() {
   if (canon(expected) === canon(t)) return;
   replace(expected);
   const kinds = "hide, move and add questions, change a question's wording, mandatory, most characters, options, width, answer box length and paragraph height, and a section's width and minimum height";
-  infoBox(country
-    ? `That change cannot be recorded for ${country}: a country version can ${kinds}. Make other changes in Base.`
-    : `That change cannot be saved in Base: Base can ${kinds}. Make other changes in lc-form's form files.`);
+  infoBox(`This can't be changed ${country ? "in a country version" : "here"} - change it in lc-form's form file.`,
+    `${country ? "A country version" : "Base"} can ${kinds}. Everything else is changed in lc-form's form files.`);
 }
 
 // ---- Shell ----
@@ -574,6 +573,9 @@ function go(v: View) {
   canvas.hidden = !onCanvas();
   $(".main").hidden = onCanvas();
   $("#codeBtn").hidden = !!t.base;
+  $("#saveBtn").hidden = v !== "fill";
+  $<HTMLDetailsElement>("#dlMenu").open = false;
+  paintStatus();
   ({ design: () => (onCanvas() ? renderCanvas() : renderDesign()), fill: renderFill, extract: () => renderExtract() })[v]();
   $("#panel").scrollTop = 0;
   refresh(true);
@@ -607,7 +609,19 @@ function paintCountries() {
       h("option", { value: c.country }, `${c.country}${c.name ? ` - ${c.name}` : ""}${editedHere(c.country) ? " (edited here)" : ""}`)),
     h("option", { value: "+" }, "Add a country…"));
   countrySel.value = country;
-  $("#countryBtn").textContent = country ? "Download country file" : "Download Base file";
+  $("#countryBtn").querySelector("b")!.textContent = country ? `${country} changes file` : "Base changes file";
+  $("#countryBtn").querySelector("small")!.textContent = `Your edits to ${country ? `${country}` : "Base"}, as a file to commit to the repo's countries folder.`;
+  paintStatus();
+}
+/** The line under the top bar: what is being edited, where the changes go, and whether they have been downloaded. */
+const downloaded = new Set<string>(); // the versions whose changes file was downloaded since their last edit ("" is Base)
+function paintStatus() {
+  const smart = !!t.file && SMART_FORMS.some(f => f.file === t.file);
+  $("#statusText").textContent = !smart ? `Editing "${t.title}" - not one of the smart forms, so no version applies. Saved in this browser.`
+    : `${country ? `Editing ${country} only - Base changes still flow in.` : "Editing Base - changes reach every country."} Saved in this browser; download the changes file to keep them.`;
+  const edited = country ? editedHere(country) : baseEditedHere(), todo = smart && edited && !downloaded.has(country);
+  $("#saveState").textContent = !smart ? "" : !edited ? "No changes yet" : todo ? "Not downloaded yet" : "Downloaded";
+  $("#saveState").classList.toggle("todo", todo);
 }
 countrySel.onchange = () => {
   let v = countrySel.value;
@@ -634,7 +648,7 @@ countrySel.onchange = () => {
   paintCountries();
   if (versions().stale.length) infoBox(`${versions().stale.length} change${versions().stale.length === 1 ? "" : "s"} in the ${country ? `${country} and Base files` : "Base file"} no longer fit the forms: see Review.`);
 };
-$("#countryBtn").onclick = () => download(country ? `${JSON.stringify(countryFile(), null, 2)}\n` : baseText(baseChanges()), `${country || "BASE"}.json`, "application/json");
+$("#countryBtn").onclick = () => { downloaded.add(country); paintStatus(); download(country ? `${JSON.stringify(countryFile(), null, 2)}\n` : baseText(baseChanges()), `${country || "BASE"}.json`, "application/json"); };
 paintCountries();
 
 $("#blankBtn").onclick = async () => download((await pdfOf(t)) as BlobPart, nameFor(country && t.file ? (t.pdfName ?? `${slug(t.title)}.pdf`) : `${slug(t.title)}.pdf`, country), "application/pdf");
@@ -790,16 +804,27 @@ async function pickXfaForm(xfa: Xfa, name: string) {
 
 const confirmReplace = () => window.confirm("Replace the current form? Your changes to it will be lost.");
 /** A message under the header, in every step (the canvas has no panel to put it in). */
-function notice(msg: string, error = false) {
-  const el = $("#notice");
+function notice(msg: string, error = false, why?: string) {
+  const el = $("#notice"), more = $("#noticeMore"), btn = $("#noticeWhy");
   el.className = error ? "notice error" : "notice";
   el.setAttribute("role", error ? "alert" : "status");
   $("#noticeText").textContent = msg;
+  more.textContent = why ?? "";
+  more.hidden = true;
+  btn.hidden = !why;
+  btn.setAttribute("aria-expanded", "false");
   el.hidden = false;
 }
+$("#noticeWhy").onclick = () => { const more = $("#noticeMore"); more.hidden = !more.hidden; $("#noticeWhy").setAttribute("aria-expanded", String(!more.hidden)); };
 $("#noticeClose").onclick = () => ($("#notice").hidden = true);
 const alertBox = (msg: string) => notice(msg, true);
-const infoBox = (msg: string) => notice(msg);
+const infoBox = (msg: string, why?: string) => notice(msg, false, why);
+
+// The Download menu closes after a choice, a click elsewhere or Escape.
+const dl = $<HTMLDetailsElement>("#dlMenu");
+dl.addEventListener("click", e => { if ((e.target as HTMLElement).closest(".menu-list button")) setTimeout(() => (dl.open = false)); });
+addEventListener("pointerdown", e => { if (dl.open && !dl.contains(e.target as Node)) dl.open = false; });
+addEventListener("keydown", e => { if (e.key === "Escape" && dl.open) dl.open = false; });
 
 // Drag a PDF anywhere onto Extract.
 addEventListener("dragover", e => e.preventDefault());

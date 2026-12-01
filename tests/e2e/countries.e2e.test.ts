@@ -21,6 +21,8 @@ const pw = load();
 let browser: any;
 if (pw) browser = await pw.chromium.launch().catch(() => undefined);
 
+/** Opens the Download menu and picks one item (the menu closes by itself afterwards). */
+const download = async (page: any, id: string) => { await page.click("#dlMenu summary"); await page.click(id); };
 describe.skipIf(!browser)("the Studio's country versions in Chromium", () => {
   let server: ViteDevServer, url: string;
   beforeAll(async () => {
@@ -42,7 +44,7 @@ describe.skipIf(!browser)("the Studio's country versions in Chromium", () => {
     // a new country, picked
     await page.selectOption("#countrySel", "+");
     expect(await page.inputValue("#countrySel")).toBe("HK");
-    expect(await page.locator("#countryBtn").isVisible()).toBe(true);
+    expect(await page.textContent("#statusText")).toContain("Editing HK only - Base changes still flow in.");
     const mark = (id: string) => page.locator(`.cv-q[data-id="${id}"] .cv-mark`);
     expect(await mark("applicant_name").count()).toBe(0);
 
@@ -80,7 +82,7 @@ describe.skipIf(!browser)("the Studio's country versions in Chromium", () => {
     await page.keyboard.press("Delete");
 
     // the country file
-    const [fileDl] = await Promise.all([page.waitForEvent("download"), page.click("#countryBtn")]);
+    const [fileDl] = await Promise.all([page.waitForEvent("download"), download(page, "#countryBtn")]);
     expect(fileDl.suggestedFilename()).toBe("HK.json");
     expect(JSON.parse(readFileSync(await fileDl.path(), "utf8"))).toEqual({
       country: "HK", name: "Hong Kong",
@@ -88,13 +90,13 @@ describe.skipIf(!browser)("the Studio's country versions in Chromium", () => {
     });
 
     // the exports
-    const [menuDl] = await Promise.all([page.waitForEvent("download"), page.click("#menuBtn")]);
+    const [menuDl] = await Promise.all([page.waitForEvent("download"), download(page, "#menuBtn")]);
     expect(menuDl.suggestedFilename()).toBe("Trade-Application-Forms-HK.pdf");
     const menu = await PDFDocument.load(readFileSync(await menuDl.path()));
     const fields = menu.getForm().getFields().map(f => f.getName());
     expect(fields).toContain("LC.applicant_name_3");
     expect(fields).not.toContain("LC.applicant_name_4");
-    const [formDl] = await Promise.all([page.waitForEvent("download"), page.click("#blankBtn")]);
+    const [formDl] = await Promise.all([page.waitForEvent("download"), download(page, "#blankBtn")]);
     expect(formDl.suggestedFilename()).toBe("LC-Application-HK.pdf");
     expect(errors).toEqual([]);
 
@@ -102,7 +104,7 @@ describe.skipIf(!browser)("the Studio's country versions in Chromium", () => {
     await page.selectOption("#countrySel", "");
     await page.waitForSelector('.cv-q[data-id="applicant_name_4"]');
     expect(await page.locator(".cv-mark").count()).toBe(0);
-    const [baseMenu] = await Promise.all([page.waitForEvent("download"), page.click("#menuBtn")]);
+    const [baseMenu] = await Promise.all([page.waitForEvent("download"), download(page, "#menuBtn")]);
     expect(baseMenu.suggestedFilename()).toBe("Trade-Application-Forms.pdf");
   }, 120000);
 
@@ -139,7 +141,7 @@ describe.skipIf(!browser)("the Studio's country versions in Chromium", () => {
     expect(await mark("applicant_name").textContent()).toBe("Base");
     expect(await page.inputValue("#countrySel")).toBe("");
     expect(await page.locator("#countrySel option").first().textContent()).toBe("Base (edited here)");
-    const [baseDl] = await Promise.all([page.waitForEvent("download"), page.click("#countryBtn")]);
+    const [baseDl] = await Promise.all([page.waitForEvent("download"), download(page, "#countryBtn")]);
     expect(baseDl.suggestedFilename()).toBe("BASE.json");
     expect(JSON.parse(readFileSync(await baseDl.path(), "utf8"))).toEqual({ forms: { "lc_form.py": { change: { applicant_name: { label: "Applicant (Base wording)" } } } } });
 

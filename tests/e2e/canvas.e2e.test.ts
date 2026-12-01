@@ -21,6 +21,8 @@ let browser: any;
 if (pw) browser = await pw.chromium.launch().catch(() => undefined);
 const SHOTS = process.env.SHOTS_DIR; // set it to save screenshots of a selected question and section there
 
+/** Opens the Download menu and picks one item (the menu closes by itself afterwards). */
+const download = async (page: any, id: string) => { await page.click("#dlMenu summary"); await page.click(id); };
 describe.skipIf(!browser)("direct editing on the canvas in Chromium", { timeout: 60000 }, () => {
   let server: ViteDevServer, url: string;
   beforeAll(async () => {
@@ -54,7 +56,7 @@ describe.skipIf(!browser)("direct editing on the canvas in Chromium", { timeout:
     if (release) await page.mouse.up();
   }
   const formFile = async (page: any) => {
-    await page.click("#codeBtn");
+    await download(page, "#codeBtn");
     const text = await page.textContent("#fileCode");
     await page.click('#fileDialog button[aria-label="Close"]'); // (Escape would also deselect on the canvas)
     return text as string;
@@ -65,17 +67,17 @@ describe.skipIf(!browser)("direct editing on the canvas in Chromium", { timeout:
     await pick(page, "applicant_town");
     const before = await stat(page);
     await dragBy(page, ".cv-handle.e", 150, 0, false);
-    expect(await page.textContent(".cv-tag")).toMatch(/^Width: .*\(\d+ of 12\)/); // live, while dragging
+    expect(await page.textContent(".cv-tag")).toMatch(/^Width: .*\d+ of 12 columns/); // live, while dragging
     await page.mouse.up();
     const after = await stat(page);
     expect(after).not.toBe(before);
-    const n = +/\((\d+) of 12\)/.exec(after)![1];
-    expect(n).toBeGreaterThan(+/\((\d+) of 12\)/.exec(before)![1]);
+    const n = +/(\d+) of 12 columns/.exec(after)![1];
+    expect(n).toBeGreaterThan(+/(\d+) of 12 columns/.exec(before)![1]);
     expect(await formFile(page)).toContain(`"applicant_town", "Town"`);
     expect(await formFile(page)).toContain(`cols=${n}`);
     // the left edge sets the width too
     await dragBy(page, ".cv-handle.w", 60, 0);
-    expect(+/\((\d+) of 12\)/.exec(await stat(page))![1]).toBeLessThan(n);
+    expect(+/(\d+) of 12 columns/.exec(await stat(page))![1]).toBeLessThan(n);
     expect(errors).toEqual([]);
   });
 
@@ -299,7 +301,7 @@ describe.skipIf(!browser)("direct editing on the canvas in Chromium", { timeout:
   it("arrow keys: Left / Right one column narrower / wider, Up / Down reorder", async () => {
     const { page } = await open();
     await pick(page, "applicant_tel");
-    const n = async () => +/\((\d+) of 12\)/.exec(await stat(page))![1];
+    const n = async () => +/(\d+) of 12 columns/.exec(await stat(page))![1];
     const n0 = await n();
     await page.keyboard.press("ArrowLeft");
     expect(await n()).toBe(n0 - 1);
@@ -403,14 +405,13 @@ describe.skipIf(!browser)("direct editing on the canvas in Chromium", { timeout:
     expect(await saved(page, "studio-base")).toContain('"move":[{"id":');
     await reload(page);
     expect(await order()).toEqual(["applicant_name", "applicant_name_3", "applicant_name_2", "applicant_name_4"]);
-    // a change the file cannot hold is still refused, in plain words
-    await page.locator('.cv-band[data-si="0"]').scrollIntoViewIfNeeded();
-    await page.locator('.cv-band[data-si="0"]').click();
-    await page.fill('input[aria-label="Section title"]', "Renamed section");
-    await page.keyboard.press("Enter");
+    // a change the file cannot hold, typed into the form file (the controls for it are switched off), is still refused, in plain words
+    await page.click("#cvCodeBtn");
+    const code = page.locator('textarea[aria-label="Form file (Python)"]');
+    await code.fill((await code.inputValue()).replace('section("Applicant"', 'section("Renamed section"'));
+    await page.waitForSelector("#notice:not([hidden])");
     expect(await refused(page)).toBe(true);
-    expect(await page.textContent("#notice")).toContain("cannot be saved in Base");
-    expect(await page.textContent("#notice")).toContain("move");
+    expect(await page.textContent("#noticeText")).toBe("This can't be changed here - change it in lc-form's form file.");
     expect(errors).toEqual([]);
   });
 
@@ -430,6 +431,87 @@ describe.skipIf(!browser)("direct editing on the canvas in Chromium", { timeout:
     expect(await stat(page)).toBe(wide);
   });
 
+  it("the top bar: Form and Version on the left, one Download menu on the right, Save filled PDF only on Fill", async () => {
+    const { page } = await openLc();
+    expect(await page.locator("#saveBtn").isVisible()).toBe(false); // the Design step has no Save filled PDF
+    expect(await page.locator("#templateSel").isVisible()).toBe(true);
+    expect(await page.locator("#countrySel").isVisible()).toBe(true);
+    expect(await page.locator(".sample-files").count()).toBe(0);
+    expect(await page.locator("#codeBtn").isVisible()).toBe(false); // inside the closed menu
+    await page.click("#dlMenu summary");
+    expect(await page.locator("#dlMenu .menu-list button").allTextContents()).toEqual([
+      expect.stringContaining("This form (PDF)"), expect.stringContaining("Whole smart form (main-menu PDF)"), expect.stringContaining("Form file for lc-form"), expect.stringContaining("Base changes file")]);
+    await page.keyboard.press("Escape");
+    expect(await page.locator("#dlMenu").evaluate((d: HTMLDetailsElement) => d.open)).toBe(false);
+    await page.click('[data-view="fill"]');
+    expect(await page.locator("#saveBtn").isVisible()).toBe(true);
+    await page.click('[data-view="design"]');
+    expect(await page.locator("#saveBtn").isVisible()).toBe(false);
+  });
+
+  it("each Download item gives the right file", async () => {
+    const { page } = await openLc();
+    const get = async (id: string) => { const [d] = await Promise.all([page.waitForEvent("download"), download(page, id)]); return d.suggestedFilename() as string; };
+    expect(await get("#blankBtn")).toMatch(/\.pdf$/);
+    expect(await get("#menuBtn")).toBe("Trade-Application-Forms.pdf");
+    expect(await get("#countryBtn")).toBe("BASE.json");
+    await download(page, "#codeBtn"); // the form file is shown first, with Copy and Download
+    const [d] = await Promise.all([page.waitForEvent("download"), page.click("#fileSave")]);
+    expect(d.suggestedFilename()).toBe("lc_form.py");
+  });
+
+  it("the status line says what is edited and where the changes go, and whether they are downloaded", async () => {
+    const { page } = await openLc();
+    const status = () => page.textContent("#statusText") as Promise<string>, state = () => page.textContent("#saveState") as Promise<string>;
+    expect(await status()).toBe("Editing Base - changes reach every country. Saved in this browser; download the changes file to keep them.");
+    expect(await state()).toBe("No changes yet");
+    await pick(page, "applicant_town");
+    await dragBy(page, ".cv-handle.e", 200, 0);
+    expect(await state()).toBe("Not downloaded yet");
+    await Promise.all([page.waitForEvent("download"), download(page, "#countryBtn")]);
+    expect(await state()).toBe("Downloaded");
+    await page.selectOption("#countrySel", "+"); // HK
+    expect(await status()).toBe("Editing HK only - Base changes still flow in. Saved in this browser; download the changes file to keep them.");
+    expect(await state()).toBe("Not downloaded yet"); // the new country's file exists only in this browser
+    expect(await page.textContent("#countryBtn")).toContain("HK changes file");
+  });
+
+  it("what Base cannot save is switched off with the reason, not offered and undone; the refusal is short with a Why?", async () => {
+    const { page } = await openLc();
+    const band = page.locator('.cv-band[data-si="0"]');
+    await band.click();
+    expect(await page.locator('.cv-selbar input[aria-label="Section title"]').isDisabled()).toBe(true);
+    expect(await page.locator('.cv-selbar input[aria-label="Section title"]').getAttribute("title")).toContain("lc-form's form file");
+    expect(await page.locator('.cv-selbar button:text-is("Delete")').isDisabled()).toBe(true);
+    expect(await page.locator('.cv-panel button:text-is("Delete section")').isDisabled()).toBe(true);
+    expect(await page.locator('.cv-kind[data-needs-file]').first().isDisabled()).toBe(true); // the palette's Section
+    await band.dblclick(); // no title editor: it would only be refused
+    expect(await page.locator(".cv-inline-edit").count()).toBe(0);
+    const sections = () => page.locator(".cv-sec").count();
+    const n = await sections();
+    await page.keyboard.press("Delete"); // nothing happens to the section
+    expect(await sections()).toBe(n);
+    expect(await refused(page)).toBe(false);
+    // a question: its condition button is off; its width is still on
+    await pick(page, "applicant_town");
+    expect(await page.locator('.cv-selbar button:text-is("Condition")').isDisabled()).toBe(true);
+    expect(await page.locator('.cv-selbar select[aria-label="Width"]').isDisabled()).toBe(false);
+    // the docked toolbar stays on one line
+    const tops: number[] = await page.locator(".cv-selbar .cv-float > *").evaluateAll((els: HTMLElement[]) => els.map(e => e.getBoundingClientRect().top));
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(8); // every item on one row
+    // a refusal that still gets through (typed into the form file) is short, and Why? opens the list
+    await page.click("#cvCodeBtn");
+    const code = page.locator('textarea[aria-label="Form file (Python)"]');
+    await code.fill((await code.inputValue()).replace('section("Applicant"', 'section("Renamed section"'));
+    await page.waitForSelector("#notice:not([hidden])");
+    expect(await page.textContent("#noticeText")).toBe("This can't be changed here - change it in lc-form's form file.");
+    expect(await page.locator("#noticeMore").isVisible()).toBe(false);
+    await page.click("#noticeWhy");
+    expect(await page.textContent("#noticeMore")).toContain("Base can hide, move and add questions");
+    const box = (await page.locator("#notice").boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(1500); // it wraps: it never runs off the screen
+  });
+
   it.skipIf(!SHOTS)("screenshots of a selected question and a selected section", async () => {
     const { page } = await open();
     mkdirSync(SHOTS!, { recursive: true });
@@ -438,5 +520,9 @@ describe.skipIf(!browser)("direct editing on the canvas in Chromium", { timeout:
     await page.locator('.cv-band[data-si="3"]').click();
     await page.locator(".cv-handle.s").scrollIntoViewIfNeeded();
     await page.screenshot({ path: join(SHOTS!, "selected-section.png") });
+    await page.locator('.cv-q[data-id="applicant_town"]').click(); // a question inside the selected section
+    await page.screenshot({ path: join(SHOTS!, "select-inside.png") });
+    const lc = await openLc();
+    await lc.page.screenshot({ path: join(SHOTS!, "topbar.png"), clip: { x: 0, y: 0, width: 1500, height: 140 } });
   });
 });

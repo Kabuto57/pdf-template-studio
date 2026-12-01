@@ -16,24 +16,34 @@
       <button type="button" data-view="extract" aria-selected="false"><span class="n">3</span>Extract</button>
     </nav>
     <div class="actions">
-      <select id="countrySel" aria-label="Country version" title="Base, or a country's version of the smart forms: edits are recorded as that country's changes"></select>
-      <button type="button" id="countryBtn" title="The country's file of changes, to commit to the repo's countries/ folder" hidden>Download country file</button>
-      <select id="templateSel" aria-label="Form">
-        <option value="">Open a form…</option>
-        <optgroup label="Other" id="otherForms">
-          <option value="guarantee">Simple banker's guarantee (sample)</option>
-          <option value="blank">Blank form</option>
-          <option value="open">Upload a PDF template…</option>
-        </optgroup>
-      </select>
+      <label class="top-pick">Form
+        <select id="templateSel" aria-label="Form">
+          <option value="">Open a form…</option>
+          <optgroup label="Other" id="otherForms">
+            <option value="guarantee">Simple banker's guarantee (sample)</option>
+            <option value="blank">Blank form</option>
+            <option value="open">Upload a PDF template…</option>
+          </optgroup>
+        </select>
+      </label>
+      <label class="top-pick">Version
+        <select id="countrySel" aria-label="Version" title="Base, or a country's version of the smart forms: edits are recorded as that version's changes"></select>
+      </label>
       <input type="file" id="templateIn" accept="application/pdf,.pdf" class="sr" tabindex="-1">
-      <button type="button" id="codeBtn" title="The form as an lc-form form file (python build.py ...)">Form file</button>
-      <button type="button" id="blankBtn">Download blank PDF</button>
-      <button type="button" id="menuBtn" title="One PDF with the main menu and all 13 trade forms, with Check form, QR codes and Print Form (open it in Adobe Acrobat or Reader)">Main-menu PDF</button>
-      <button type="button" id="saveBtn" class="primary">Save filled PDF</button>
+      <button type="button" id="saveBtn" class="primary" hidden title="Save the answers you filled in as a PDF">Save filled PDF</button>
+      <details class="menu" id="dlMenu">
+        <summary>Download</summary>
+        <div class="menu-list">
+          <button type="button" id="blankBtn"><b>This form (PDF)</b><small>The form on screen, as a blank PDF to fill in.</small></button>
+          <button type="button" id="menuBtn"><b>Whole smart form (main-menu PDF)</b><small>One PDF with the main menu and all 13 trade forms. Open it in Adobe Acrobat or Reader.</small></button>
+          <button type="button" id="codeBtn"><b>Form file for lc-form</b><small>The form as a file for lc-form's forms folder.</small></button>
+          <button type="button" id="countryBtn"><b>Base changes file</b><small>Your edits, as a file to commit to the repo's countries folder.</small></button>
+        </div>
+      </details>
     </div>
   </header>
-  <p id="notice" class="notice" hidden><span id="noticeText"></span><button type="button" id="noticeClose" aria-label="Close message">×</button></p>
+  <p id="status" class="editing" role="status"><span id="statusText"></span><span id="saveState" class="state"></span></p>
+  <p id="notice" class="notice" hidden><span class="notice-body"><span id="noticeText"></span> <button type="button" id="noticeWhy" class="link" aria-expanded="false" hidden>Why?</button><span id="noticeMore" class="more" hidden></span></span><button type="button" id="noticeClose" aria-label="Close message">×</button></p>
   <main class="cv" id="canvas" aria-label="Form canvas" hidden></main>
   <main class="main">
     <section class="pane" data-name="Form builder">
