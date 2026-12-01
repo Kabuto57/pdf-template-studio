@@ -65,17 +65,17 @@ describe.skipIf(!browser)("direct editing on the canvas in Chromium", { timeout:
     await pick(page, "applicant_town");
     const before = await stat(page);
     await dragBy(page, ".cv-handle.e", 150, 0, false);
-    expect(await page.textContent(".cv-tag")).toMatch(/^Width \d+\/12/); // live, while dragging
+    expect(await page.textContent(".cv-tag")).toMatch(/^Width: .*\(\d+ of 12\)/); // live, while dragging
     await page.mouse.up();
     const after = await stat(page);
     expect(after).not.toBe(before);
-    const n = +/Width (\d+)\/12/.exec(after)![1];
-    expect(n).toBeGreaterThan(+/Width (\d+)\/12/.exec(before)![1]);
+    const n = +/\((\d+) of 12\)/.exec(after)![1];
+    expect(n).toBeGreaterThan(+/\((\d+) of 12\)/.exec(before)![1]);
     expect(await formFile(page)).toContain(`"applicant_town", "Town"`);
     expect(await formFile(page)).toContain(`cols=${n}`);
     // the left edge sets the width too
     await dragBy(page, ".cv-handle.w", 60, 0);
-    expect(+/Width (\d+)\/12/.exec(await stat(page))![1]).toBeLessThan(n);
+    expect(+/\((\d+) of 12\)/.exec(await stat(page))![1]).toBeLessThan(n);
     expect(errors).toEqual([]);
   });
 
@@ -87,10 +87,10 @@ describe.skipIf(!browser)("direct editing on the canvas in Chromium", { timeout:
     const widget = async () => (await page.locator('.cv-q[data-id="applicant_town"]').boundingBox()).width;
     const cell = await widget();
     await dragBy(page, ".cv-handle.b", -90, 0, false);
-    expect(await page.textContent(".cv-tag")).toMatch(/^Box \d+\/\d+/);
+    expect(await page.textContent(".cv-tag")).toMatch(/^Answer box: /);
     await page.mouse.up();
     const after = await stat(page);
-    expect(after).toMatch(/Box \d+\/\d+/);
+    expect(after).toMatch(/Answer box: \d+ of \d+ columns/);
     expect(after.split(" · ")[0]).toBe(wide.split(" · ")[0]); // the question's width is unchanged
     expect(await widget()).toBeCloseTo(cell, 0);
     expect(await formFile(page)).toMatch(/box=\d+/);
@@ -103,9 +103,9 @@ describe.skipIf(!browser)("direct editing on the canvas in Chromium", { timeout:
     const { page } = await open();
     await pick(page, "applicant_town");
     expect(await stat(page)).toContain("No limit on characters");
-    await page.fill('input[aria-label="Max characters"]', "50");
+    await page.fill('input[aria-label="Most characters"]', "50");
     await page.keyboard.press("Enter");
-    await page.waitForFunction(() => document.getElementById("cvStat")?.textContent?.includes("Max 50 characters"));
+    await page.waitForFunction(() => document.getElementById("cvStat")?.textContent?.includes("Up to 50 characters"));
     expect(await formFile(page)).toContain("max=50");
   });
 
@@ -114,15 +114,15 @@ describe.skipIf(!browser)("direct editing on the canvas in Chromium", { timeout:
     await page.locator('.cv-band[data-si="3"]').click(); // Dates: sits beside the next section
     expect(await stat(page)).toContain("Width: automatic");
     await dragBy(page, ".cv-handle.e", 400, 0);
-    expect(await stat(page)).toContain("Full width");
+    expect(await stat(page)).toContain("the whole page");
     await dragBy(page, ".cv-handle.w", 400, 0, false);
-    expect(await page.textContent(".cv-tag")).toBe("Half width");
+    expect(await page.textContent(".cv-tag")).toBe("Width: half the page");
     await page.mouse.up();
-    expect(await stat(page)).toContain("Half width");
+    expect(await stat(page)).toContain("half the page");
     await dragBy(page, ".cv-handle.s", 0, 90, false);
-    expect(await page.textContent(".cv-tag")).toMatch(/^Min height \d+ pt$/);
+    expect(await page.textContent(".cv-tag")).toMatch(/^Minimum height \d+ points$/);
     await page.mouse.up();
-    expect(await stat(page)).toMatch(/Min height \d+ pt/);
+    expect(await stat(page)).toMatch(/Minimum height \d+ points/);
     expect(await formFile(page)).toMatch(/min_height=\d+/);
   });
 
@@ -280,7 +280,7 @@ describe.skipIf(!browser)("direct editing on the canvas in Chromium", { timeout:
   it("arrow keys: Left / Right one column narrower / wider, Up / Down reorder", async () => {
     const { page } = await open();
     await pick(page, "applicant_tel");
-    const n = async () => +/Width (\d+)\/12/.exec(await stat(page))![1];
+    const n = async () => +/\((\d+) of 12\)/.exec(await stat(page))![1];
     const n0 = await n();
     await page.keyboard.press("ArrowLeft");
     expect(await n()).toBe(n0 - 1);
@@ -292,6 +292,123 @@ describe.skipIf(!browser)("direct editing on the canvas in Chromium", { timeout:
     await page.keyboard.press("ArrowDown");
     const [tel1, email1] = await order(page);
     expect(email1).toBeLessThan(tel1);
+  });
+
+  it("arrow keys on a selected section: Left makes it half the page, Right the whole page", async () => {
+    const { page } = await open();
+    await page.locator('.cv-band[data-si="3"]').click();
+    expect(await stat(page)).toContain("Width: automatic");
+    await page.keyboard.press("ArrowLeft");
+    expect(await stat(page)).toContain("Width: half the page");
+    await page.keyboard.press("ArrowRight");
+    expect(await stat(page)).toContain("Width: the whole page");
+    await page.keyboard.press("ArrowDown"); // reorders sections
+    expect(await page.locator('.cv-sec[data-si="4"]').first().getAttribute("title")).toBe("Dates");
+  });
+
+  it("a lock stays on its section when others move, sections with the same title do not share it, and the Properties panel honours it", async () => {
+    const { page } = await open();
+    // lock section 4 (Dates) in the outline
+    await page.hover('#cvOutline .cv-row.sec[data-si="3"]');
+    await page.click('#cvOutline .cv-row.sec[data-si="3"] .cv-lock');
+    await page.click('#cvOutline .cv-row.sec[data-si="3"] .cv-rowbtn');
+    expect(await page.locator(".cv-handle").count()).toBe(0);
+    expect(await page.locator('.cv-selbar select[aria-label="Section width"]').isDisabled()).toBe(true);
+    expect(await page.locator('.cv-panel button[role="radio"]:text-is("Half")').isDisabled()).toBe(true);
+    expect(await page.locator(".cv-panel .cv-locknote").count()).toBe(1);
+    // moving the section before it does not lose the lock
+    await page.click('#cvOutline .cv-row.sec[data-si="1"] .cv-rowbtn');
+    await page.keyboard.press("Alt+ArrowDown");
+    await page.keyboard.press("Alt+ArrowDown"); // section 2 now sits after Dates
+    await page.click('#cvOutline .cv-row.sec.is-locked .cv-rowbtn');
+    expect(await page.locator(".cv-panel .cv-locknote").count()).toBe(1);
+    expect(await page.locator("#cvOutline .cv-row.sec.is-locked").count()).toBe(1);
+  });
+
+  // ---- the lc-form smart forms (the LC form): layout edits are recorded in Base / the country and survive a reload
+  async function openLc() {
+    const page = await (await browser.newContext({ viewport: { width: 1500, height: 1000 } })).newPage();
+    const errors: string[] = [];
+    page.on("pageerror", (e: Error) => errors.push(String(e)));
+    page.on("dialog", (d: any) => d.accept(d.type() === "prompt" ? "HK" : undefined));
+    await page.goto(url);
+    await page.waitForSelector('.cv-q[data-id="applicant_town"]');
+    return { page, errors };
+  }
+  const saved = (page: any, key: string) => page.evaluate((k: string) => localStorage.getItem(k) ?? "", key) as Promise<string>;
+  const reload = async (page: any) => { await page.reload(); await page.waitForSelector('.cv-q[data-id="applicant_town"]'); };
+  const refused = (page: any) => page.locator("#notice").isVisible();
+
+  it("on the LC form in Base: width, answer box length, section width, minimum height and reorder are saved, and survive a reload", async () => {
+    const { page, errors } = await openLc();
+    // width
+    await pick(page, "applicant_town");
+    const before = await stat(page);
+    await dragBy(page, ".cv-handle.e", 200, 0);
+    const wide = await stat(page);
+    expect(wide).not.toBe(before);
+    expect(await refused(page)).toBe(false);
+    expect(await saved(page, "studio-base")).toContain('"applicant_town":{"cols":');
+    await reload(page);
+    await pick(page, "applicant_town");
+    expect(await stat(page)).toBe(wide);
+    // answer box length
+    await dragBy(page, ".cv-handle.b", -100, 0);
+    const short = await stat(page);
+    expect(short.split(" · ")[1]).not.toBe(wide.split(" · ")[1]);
+    expect(await refused(page)).toBe(false);
+    expect(await saved(page, "studio-base")).toMatch(/"applicant_town":\{"cols":\d+,"box":\d+/);
+    await reload(page);
+    await pick(page, "applicant_town");
+    expect(await stat(page)).toBe(short);
+    // a section's width (half or full) and minimum height
+    await page.locator('.cv-band[data-si="9"]').scrollIntoViewIfNeeded();
+    await page.locator('.cv-band[data-si="9"]').click();
+    await dragBy(page, ".cv-handle.e", -500, 0);
+    expect(await stat(page)).toContain("half the page");
+    expect(await refused(page)).toBe(false);
+    expect(await saved(page, "studio-base")).toContain('"sections":{"Shipment":{"width":"half"');
+    await dragBy(page, ".cv-handle.s", 0, 80);
+    expect(await stat(page)).toMatch(/Minimum height \d+ points/);
+    expect(await refused(page)).toBe(false);
+    await reload(page);
+    await page.locator('.cv-band[data-si="9"]').click();
+    expect(await stat(page)).toMatch(/half the page.*Minimum height \d+ points/);
+    // reorder (Down arrow on a question)
+    await page.locator("#cvOutline").scrollIntoViewIfNeeded();
+    await pick(page, "applicant_name_2");
+    await page.keyboard.press("ArrowDown");
+    expect(await refused(page)).toBe(false);
+    const order = () => page.evaluate(() => [...document.querySelectorAll('#cvOutline .cv-row.item[data-id^="applicant_name"]')].map(r => (r as HTMLElement).dataset.id));
+    expect(await order()).toEqual(["applicant_name", "applicant_name_3", "applicant_name_2", "applicant_name_4"]);
+    expect(await saved(page, "studio-base")).toContain('"move":[{"id":');
+    await reload(page);
+    expect(await order()).toEqual(["applicant_name", "applicant_name_3", "applicant_name_2", "applicant_name_4"]);
+    // a change the file cannot hold is still refused, in plain words
+    await page.locator('.cv-band[data-si="0"]').scrollIntoViewIfNeeded();
+    await page.locator('.cv-band[data-si="0"]').click();
+    await page.fill('input[aria-label="Section title"]', "Renamed section");
+    await page.keyboard.press("Enter");
+    expect(await refused(page)).toBe(true);
+    expect(await page.textContent("#notice")).toContain("cannot be saved in Base");
+    expect(await page.textContent("#notice")).toContain("move");
+    expect(errors).toEqual([]);
+  });
+
+  it("in a country version: a width edit is recorded in the country's file (Base untouched) and survives a reload", async () => {
+    const { page } = await openLc();
+    await page.selectOption("#countrySel", "+");
+    expect(await page.inputValue("#countrySel")).toBe("HK");
+    await pick(page, "applicant_town");
+    await dragBy(page, ".cv-handle.e", 200, 0);
+    const wide = await stat(page);
+    expect(await refused(page)).toBe(false);
+    expect(await saved(page, "studio-countries")).toMatch(/"HK":.*"applicant_town":\{"cols":\d+\}/);
+    expect(await saved(page, "studio-base")).not.toContain("cols");
+    await reload(page);
+    expect(await page.inputValue("#countrySel")).toBe("HK");
+    await pick(page, "applicant_town");
+    expect(await stat(page)).toBe(wide);
   });
 
   it.skipIf(!SHOTS)("screenshots of a selected question and a selected section", async () => {

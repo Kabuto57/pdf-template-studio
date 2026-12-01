@@ -22,8 +22,9 @@ import { formFile, formFileName } from "./form-file";
 import { readFormFile } from "./read-form-file";
 import { allFields, dependents, locate, minHeightFor, moveField, removeField, renameField, rulesOf, uniqueId } from "./edit";
 import { LISTS } from "./forms";
+import { sectionKey } from "../countries/merge";
 const LIST_NAMES: Record<string, string> = { CURRENCIES: "Currencies", COUNTRIES: "Countries", ISO_COUNTRIES: "Country codes (2 letters)" };
-import { BAND, COLUMN_GAP, H, M, PAD, SECTION_GAP, W, layout, type Box, type Laid } from "./layout";
+import { BAND, COLUMN_GAP, H, M, PAD, SECTION_GAP, W, layout, type Laid } from "./layout";
 import { SNAP, alignedWith, pickEdge, snap, targets } from "./guides";
 import { pagesSvg } from "./render";
 import { review, type Issue } from "./review";
@@ -36,7 +37,9 @@ export interface CanvasHost {
   /** The form changed (save it). */
   changed(): void;
   /** With a country version selected (not Base): its code, the questions it changed or added in this form, those it hid, and its changes that no longer fit the base. */
-  country?(): { code: string; base: boolean; changed: Set<string>; hidden: { id: string; label: string }[]; stale: string[] } | undefined;
+  country?(): { code: string; base: boolean; changed: Set<string>; hidden: { id: string; label: string }[]; stale: string[]; changedSections: Set<number> } | undefined;
+  /** Drops the country's changes to one section's width and minimum height. */
+  backSection?(si: number): void;
   /** Drops the country's changes to one question (its wording, its hiding, its adding); the form is changed in place. */
   backToBase?(id: string): void;
 }
@@ -231,6 +234,7 @@ function build() {
         h("span", { id: "cvPages", className: "cv-meta" }),
       ),
       h("div", { className: "cv-pickbar", id: "cvPickBar", hidden: true }),
+      h("div", { className: "cv-selbar", id: "cvSelBar" }, h("span", { className: "cv-stat" }, "Click a question or a section heading to edit it here.")), // always there, so the pages do not jump when something is selected; the selection's toolbar: docked here so it never covers a question
       h("div", { className: "cv-scroll", id: "cvScroll", onpointerdown: (e: PointerEvent) => { if ((e.target as HTMLElement).closest(".cv-hit, .cv-pop, .cv-float, .cv-inline-edit")) return; if (picking) return stopPick(); select(undefined); } }),
     ),
     splitter("panel-w", 280, 720, -1),
@@ -311,7 +315,7 @@ function drawPages() {
     for (const s of laid!.sections.filter(s => s.page === p)) {
       const box = hit("cv-sec", s.x, s.y, s.w, s.h, { "data-si": String(s.si), title: t().sections[s.si]?.title ?? "" });
       const band = hit("cv-band", s.x, s.y + s.h - BAND, s.w, BAND, { "data-si": String(s.si), title: `Section ${s.si + 1}: drag to move` });
-      if (locked.has(`s:${t().sections[s.si]?.title ?? ""}`)) { box.classList.add("locked"); band.classList.add("locked"); }
+      if (locked.has(sLock(s.si))) { box.classList.add("locked"); band.classList.add("locked"); }
       box.onpointerdown = e => { if (e.target === box) { e.stopPropagation(); select({ si: s.si }); } };
       band.ondblclick = () => inlineEdit(ov, s.x, s.y + s.h - BAND, s.w, BAND, t().sections[s.si]?.title ?? "", v => { const sec = t().sections[s.si]; if (sec && v !== sec.title) renameSection(sec, v); });
       band.onpointerdown = e => startDrag(e, band, { kind: "section", si: s.si }, t().sections[s.si].title, () => select({ si: s.si }));
@@ -321,7 +325,7 @@ function drawPages() {
       const f = locate(t(), q.id)?.field;
       const box = hit("cv-q", q.x - 2, q.y - 1, q.w + 4, q.h + 2, { "data-id": q.id, title: `${num(q.id)} ${f?.label ?? ""}` });
       if (f && rulesOf(f).length) box.classList.add("cond");
-      if (locked.has(`q:${q.id}`)) box.classList.add("locked");
+      if (locked.has(qLock(q.id))) box.classList.add("locked");
       if (cv?.changed.has(q.id)) box.append(h("span", { className: "cv-mark", title: cv.base ? "Changed in the Studio: differs from lc-form's form" : `Different from Base in ${cv.code}` }, cv.code));
       box.onpointerdown = e => {
         if (picking) { e.stopPropagation(); return pickTrigger(q.id); }
@@ -427,8 +431,12 @@ type Edge = "e" | "w" | "s" | "b"; // right, left, bottom edge; "b": the right e
 const GRID = (cw: number, k: number) => k * cw + (k - 1) * COLUMN_GAP; // width of k grid columns of width cw
 
 // Studio-only lock (never exported): a locked question or section cannot be moved or resized here. Keyed by id / title.
+// A question is locked by its key; a section by its title and, for the second section of a title, "Title #2" (the country files' section key), so
+// sections with the same title do not share a lock and moving other sections does not lose it. Renaming a section here carries its lock.
 const locked = new Set<string>();
-const lockKey = (s: NonNullable<Sel>) => (s.id ? `q:${s.id}` : `s:${t().sections[s.si]?.title ?? ""}`);
+const qLock = (id: string) => `q:${id}`;
+const sLock = (si: number) => `s:${sectionKey(t(), si) ?? ""}`;
+const lockKey = (s: NonNullable<Sel>) => (s.id ? qLock(s.id) : sLock(s.si));
 const isLocked = (s: Sel) => !!s && locked.has(lockKey(s));
 function toggleLock(s: NonNullable<Sel>) {
   const k = lockKey(s);
@@ -444,20 +452,31 @@ function answerRect(id: string, page: number) {
 }
 const hasBox = (f: Field) => f.kind === "text" || f.kind === "long" || f.kind === "date" || f.kind === "select";
 
-/** "Width 6/12 · Box 3/6 · Max 35 characters": what the selection is now, as numbers. */
+// Plain words for the numbers the canvas shows (the toolbar at rest, and the label while dragging).
+const widthSay = (n: number | string, of: number) => {
+  const k = Number(n), name = k === of ? "whole row " : k * 2 === of ? "half the row " : k * 3 === of ? "a third of the row " : k * 4 === of ? "a quarter of the row " : "";
+  return `Width: ${name}(${n} of ${of})`;
+};
+const boxSay = (m: number, n: number | string, fills: boolean) => (fills ? "Answer box: full width" : `Answer box: ${m} of ${n} columns`);
+const charsSay = (f: Field) => (f.max ? `Up to ${f.max} characters` : "No limit on characters");
+const sectionWidthSay = (w: Section["width"]) => (w === "half" ? "Width: half the page" : w === "full" ? "Width: the whole page" : "Width: automatic");
+const heightSay = (min: number | undefined) => (min ? `Minimum height ${min} points` : "Height: fits its questions");
+
+/** What the selection is now, as numbers in plain words. */
 function statText(): string {
   if (!sel) return "";
   const s = t().sections[sel.si];
-  if (!sel.id) return `${s.width === "half" ? "Half width" : s.width === "full" ? "Full width" : "Width: automatic"} · ${s.min_height ? `Min height ${s.min_height} pt` : "Height fits its questions"}`;
+  if (!sel.id) return `${sectionWidthSay(s.width)} · ${heightSay(s.min_height)}`;
   const f = locate(t(), sel.id)?.field, row = laid?.rows.find(r => r.ids.includes(sel!.id!));
   if (!f) return "";
   const n = row?.cols[row.ids.indexOf(f.id)], of = row?.of ?? 12;
-  return [`Width ${n ?? "?"}/${of}`, ...(hasBox(f) ? [`Box ${f.box && n && f.box < n ? f.box : n ?? "?"}/${n ?? "?"}`] : []),
-    ...(f.kind === "text" || f.kind === "long" ? [f.max ? `Max ${f.max} characters` : "No limit on characters"] : [])].join(" · ");
+  return [widthSay(n ?? "?", of), ...(hasBox(f) ? [boxSay(f.box ?? 0, n ?? "?", !(f.box && n && f.box < n))] : []), ...(f.kind === "text" || f.kind === "long" ? [charsSay(f)] : [])].join(" · ");
 }
 
 function drawHandles() {
   document.querySelectorAll(".cv-handle, .cv-float").forEach(el => el.remove());
+  const dock = document.getElementById("cvSelBar")!;
+  dock.replaceChildren(h("span", { className: "cv-stat" }, "Click a question or a section heading to edit it here."));
   const at = selectionBox();
   if (!at || picking) return;
   const { box, ov } = at;
@@ -485,11 +504,11 @@ function drawHandles() {
     }
     if (laid!.sections.filter(x => x.si === sel!.si).length === 1) handle("s", "Drag to make the section taller (blank space at the bottom)"); // a section split over pages has no one bottom edge
   }
-  ov.append(toolbar(box));
+  dock.replaceChildren(toolbar());
 }
 
-/** The small toolbar next to the selection. */
-function toolbar(box: Box) {
+/** The selection's toolbar (docked above the pages). */
+function toolbar() {
   const f = sel!.id ? locate(t(), sel!.id)?.field : undefined, s = t().sections[sel!.si], free = !isLocked(sel);
   const stat = h("span", { className: "cv-stat", id: "cvStat" }, statText());
   const btn = (label: string, title: string, onclick: () => void, extra: Record<string, unknown> = {}) => h("button", { type: "button", title, onclick, ...extra }, label);
@@ -502,9 +521,9 @@ function toolbar(box: Box) {
     parts.push(
       h("label", { className: "cv-tf" }, "Width", h("select", { "aria-label": "Width", disabled: !free, onchange: (e: Event) => { const v = parseInt((e.target as HTMLSelectElement).value, 10); edit(() => { if (v) f.cols = v; else delete f.cols; }); } },
         h("option", { value: "0", selected: !f.cols }, "Auto"), ...Array.from({ length: of }, (_, i) => h("option", { value: String(i + 1), selected: f.cols === i + 1 }, `${i + 1} of ${of}`)))),
-      ...(hasBox(f) ? [h("label", { className: "cv-tf" }, "Box", h("select", { "aria-label": "Answer box length", disabled: !free, onchange: (e: Event) => { const v = parseInt((e.target as HTMLSelectElement).value, 10); edit(() => { if (v) f.box = v; else delete f.box; }); } },
-        h("option", { value: "0", selected: !f.box }, "Fills"), ...Array.from({ length: Math.max(0, n - 1) }, (_, i) => h("option", { value: String(i + 1), selected: f.box === i + 1 }, `${i + 1} of ${n}`))))] : []),
-      ...(f.kind === "text" || f.kind === "long" ? [num("Max characters", f.max ? String(f.max) : "", "none", v => edit(() => { if (v > 0) f.max = v; else delete f.max; }), { min: "1" })] : []),
+      ...(hasBox(f) ? [h("label", { className: "cv-tf" }, "Answer box", h("select", { "aria-label": "Answer box length", disabled: !free, onchange: (e: Event) => { const v = parseInt((e.target as HTMLSelectElement).value, 10); edit(() => { if (v) f.box = v; else delete f.box; }); } },
+        h("option", { value: "0", selected: !f.box }, "Full width"), ...Array.from({ length: Math.max(0, n - 1) }, (_, i) => h("option", { value: String(i + 1), selected: f.box === i + 1 }, `${i + 1} of ${n} columns`))))] : []),
+      ...(f.kind === "text" || f.kind === "long" ? [num("Most characters", f.max ? String(f.max) : "", "no limit", v => edit(() => { if (v > 0) f.max = v; else delete f.max; }), { min: "1" })] : []),
       btn("Condition", "Click, on the page, the question this one waits on", () => startPick(f.id)),
       btn("Mandatory", "Mandatory: always", () => edit(() => { if (f.required) delete f.required; else { f.required = true; delete f.requiredIf; } }), { "aria-pressed": String(!!f.required) }),
       btn("Duplicate", "Duplicate (Ctrl/Cmd+D)", duplicate), lockBtn,
@@ -514,24 +533,22 @@ function toolbar(box: Box) {
     parts.push(
       h("label", { className: "cv-tf" }, "Width", h("select", { "aria-label": "Section width", disabled: !free || !!s.signoff, onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; edit(() => { if (v) s.width = v as Section["width"]; else delete s.width; }); } },
         h("option", { value: "", selected: !s.width }, "Auto"), h("option", { value: "half", selected: s.width === "half" }, "Half"), h("option", { value: "full", selected: s.width === "full" }, "Full"))),
-      num("Min height", s.min_height ? String(s.min_height) : "", "fits", v => edit(() => { const m = minHeightFor(v, contentHeight(sel!.si) ?? 0); if (m) s.min_height = m; else delete s.min_height; }), { step: "5", min: "0" }),
+      num("Minimum height", s.min_height ? String(s.min_height) : "", "fits", v => edit(() => { const m = minHeightFor(v, contentHeight(sel!.si) ?? 0); if (m) s.min_height = m; else delete s.min_height; }), { step: "5", min: "0" }),
       h("label", { className: "cv-tf" }, "Title", h("input", { type: "text", value: s.title, "aria-label": "Section title", onchange: (e: Event) => { const v = (e.target as HTMLInputElement).value; if (v !== s.title) renameSection(s, v); } })),
       lockBtn,
       btn("Up", "Move earlier (Alt+Up)", () => free && nudge(-1)), btn("Down", "Move later (Alt+Down)", () => free && nudge(1)),
       btn("Delete", "Delete section", deleteSelection, { className: "danger" }));
   }
   const bar = h("div", { className: "cv-float" }, ...parts);
-  const nearTop = box.y + box.h > H - 70, right = box.x > W / 2; // below the box near the page top; anchored to the right edge on the right half
-  Object.assign(bar.style, { [right ? "right" : "left"]: pct(right ? W - box.x - box.w : box.x, W), ...(nearTop ? { top: pct(H - box.y + 3, H) } : { bottom: pct(box.y + box.h + 3, H) }) });
   bar.onpointerdown = e => e.stopPropagation();
   return bar;
 }
 
 /** A new title for a section (carries its lock). */
 function renameSection(s: Section, title: string) {
-  const was = `s:${s.title}`, lockedBefore = locked.delete(was);
+  const si = t().sections.indexOf(s), lockedBefore = locked.delete(sLock(si));
   edit(() => { s.title = title; });
-  if (lockedBefore) { locked.add(`s:${title}`); drawOutline(); }
+  if (lockedBefore) { locked.add(sLock(si)); drawOutline(); drawPages(); }
 }
 
 /** A section's height with its min_height taken away (what its questions need), or undefined if it is not on the page. */
@@ -569,7 +586,7 @@ function resize(e: PointerEvent, el: HTMLElement, edge: Edge) {
   const halfW = (W - 2 * M - SECTION_GAP) / 2;
   const contentH = () => contentHeight(sel!.si) ?? box.h;
   const cellN = row ? row.cols[row.ids.indexOf(f!.id)] : of;
-  const maxSay = f && (f.kind === "text" || f.kind === "long") ? ` · Max ${f.max ? `${f.max} characters` : "not limited"}` : "";
+  const maxSay = f && (f.kind === "text" || f.kind === "long") ? ` · ${charsSay(f)}` : "";
 
   let result: () => void = () => {};
   const x0 = e.clientX, y0 = e.clientY;
@@ -580,29 +597,29 @@ function resize(e: PointerEvent, el: HTMLElement, edge: Edge) {
       const sign = edge === "e" ? 1 : -1;
       const edges = Array.from({ length: of }, (_, i) => box.x + GRID(colW, i + 1)); // where the right edge would be for 1..of columns
       const n = pickEdge(edges, box.x + box.w + sign * dx, guide.xs) + 1;
-      place(box.x, box.y, GRID(colW, n), box.h, `Width ${n}/${of}${maxSay}`);
+      place(box.x, box.y, GRID(colW, n), box.h, `${widthSay(n, of)}${maxSay}`);
       lines([box.x + GRID(colW, n)].filter(x => alignedWith(x, guide.xs) !== undefined), []);
       result = () => edit(() => { f.cols = n; });
     } else if (f && edge === "b") {
       const a = answerRect(f.id, box.page)!, cw = (box.w - (cellN - 1) * COLUMN_GAP) / cellN, room = box.x + box.w - a.x; // how long the box may be
       const lens = Array.from({ length: cellN }, (_, i) => Math.min(GRID(cw, i + 1), room));
       const m = pickEdge(lens.map(l => a.x + l), a.x + a.w + dx, guide.xs) + 1, fills = GRID(cw, m) >= room - 0.01;
-      place(a.x, a.y, lens[m - 1], a.h, `Box ${fills ? cellN : m}/${cellN}${fills ? " (fills the question)" : ""}${maxSay}`);
+      place(a.x, a.y, lens[m - 1], a.h, `${boxSay(m, cellN, fills)}${maxSay}`);
       lines([a.x + lens[m - 1]].filter(x => alignedWith(x, guide.xs) !== undefined), []);
       result = () => edit(() => { if (fills) delete f.box; else f.box = m; });
     } else if (!f && edge === "s") {
       const wanted = snap(Math.max(box.h + dy, BAND + 5) + box.y, guide.ys.filter(y => y < box.y), SNAP) - box.y, min = minHeightFor(wanted, contentH());
-      place(box.x, box.y + box.h - (min ?? contentH()), box.w, min ?? contentH(), min ? `Min height ${min} pt` : "Height fits its questions");
+      place(box.x, box.y + box.h - (min ?? contentH()), box.w, min ?? contentH(), heightSay(min));
       lines([], [box.y + box.h - (min ?? contentH())].filter(y => alignedWith(y, guide.ys) !== undefined));
       result = () => edit(() => { if (min) s.min_height = min; else delete s.min_height; });
     } else if (f && edge === "s") {
       const base = f.height || 50, hh = Math.round(Math.max(20, Math.min(600, base + dy)));
       const tall = box.h - base + hh; // the top stays; the box (and any extra room the layout gave it) grows from it
-      place(box.x, box.y + box.h - tall, box.w, tall, `Height ${hh} pt`);
+      place(box.x, box.y + box.h - tall, box.w, tall, `Height: ${hh} points`);
       result = () => edit(() => { if (hh === 50) delete f.height; else f.height = hh; });
     } else {
       const sign = edge === "e" ? 1 : -1, half = box.w + sign * dx < (W - 2 * M) * 0.75;
-      place(half ? box.x : M, box.y, half ? halfW : W - 2 * M, box.h, half ? "Half width" : "Full width");
+      place(half ? box.x : M, box.y, half ? halfW : W - 2 * M, box.h, sectionWidthSay(half ? "half" : "full"));
       lines(half ? [] : [M, W / 2, W - M], []);
       result = () => edit(() => { s.width = half ? "half" : "full"; if (half && s.signoff) delete s.width; });
     }
@@ -647,7 +664,7 @@ function setLabel(id: string, label: string) {
     if (autoKey.has(f)) { renameField(t(), f, uniqueId(t(), label || "question", f)); }
     sel = { si: locate(t(), f.id)!.si, id: f.id };
   });
-  if (f.id !== was && locked.delete(`q:${was}`)) { locked.add(`q:${f.id}`); drawOutline(); }
+  if (f.id !== was && locked.delete(qLock(was))) { locked.add(qLock(f.id)); drawOutline(); }
 }
 
 // ---- adding a condition by clicking on the page
@@ -701,7 +718,7 @@ function startDrag(e: PointerEvent, el: HTMLElement, what: Dragged, name: string
   e.stopPropagation();
   const x0 = e.clientX, y0 = e.clientY;
   let ghost: HTMLElement | undefined, drop: Drop | number | undefined;
-  const stuck = (what.kind === "field" && locked.has(`q:${what.id}`)) || (what.kind === "section" && locked.has(`s:${t().sections[what.si]?.title ?? ""}`));
+  const stuck = (what.kind === "field" && locked.has(qLock(what.id))) || (what.kind === "section" && locked.has(sLock(what.si)));
   el.setPointerCapture(e.pointerId);
   el.onpointermove = ev => {
     if (stuck) return; // locked: a click selects, a drag does nothing
@@ -849,7 +866,7 @@ function outlineSection(si: number) {
 function treeDrag(e: PointerEvent, btn: HTMLElement, what: Dragged, name: string, click: () => void) {
   if (e.button !== 0) return;
   e.preventDefault();
-  const x0 = e.clientX, y0 = e.clientY, stuck = what.kind === "field" ? locked.has(`q:${what.id}`) : what.kind === "section" && locked.has(`s:${t().sections[what.si]?.title ?? ""}`);
+  const x0 = e.clientX, y0 = e.clientY, stuck = what.kind === "field" ? locked.has(qLock(what.id)) : what.kind === "section" && locked.has(sLock(what.si));
   let ghost: HTMLElement | undefined, drop: Drop | number | undefined;
   const clear = () => document.querySelectorAll(".cv-row.drop-before, .cv-row.drop-after").forEach(r => r.classList.remove("drop-before", "drop-after"));
   btn.setPointerCapture(e.pointerId);
@@ -902,9 +919,9 @@ function drawPanel(issues: Issue[]) {
 }
 
 /** A labelled box that edits a value as it is typed (one undo step per edit). */
-function textBox(label: string, value: string, set: (v: string) => void, opts: { long?: boolean; hint?: string; id?: string; mono?: boolean; settle?: () => string } = {}) {
+function textBox(label: string, value: string, set: (v: string) => void, opts: { long?: boolean; hint?: string; id?: string; mono?: boolean; settle?: () => string; off?: boolean } = {}) {
   const input = h(opts.long ? "textarea" : "input", {
-    value, id: opts.id ?? "", className: opts.mono ? "mono" : "", spellcheck: !opts.mono, ...(opts.long ? { rows: 3 } : {}),
+    value, id: opts.id ?? "", className: opts.mono ? "mono" : "", spellcheck: !opts.mono, disabled: !!opts.off, ...(opts.long ? { rows: 3 } : {}),
     onfocus: () => { typing = false; },
     oninput: (e: Event) => { if (!typing) { snapshot(); typing = true; } set((e.target as HTMLInputElement).value); host.changed(); render(true); },
     onblur: () => { typing = false; if (opts.settle) input.value = opts.settle(); },
@@ -912,10 +929,10 @@ function textBox(label: string, value: string, set: (v: string) => void, opts: {
   return h("label", { className: "cv-field" }, h("span", {}, label), input, opts.hint ? h("small", {}, opts.hint) : "");
 }
 /** A row of buttons, one pressed: picks one of a few values. */
-function segmented<V>(label: string, choices: [string, V][], value: V, set: (v: V) => void, hint?: string) {
+function segmented<V>(label: string, choices: [string, V][], value: V, set: (v: V) => void, hint?: string, off = false) {
   return h("div", { className: "cv-field" }, h("span", {}, label),
     h("div", { className: "cv-seg", role: "radiogroup", "aria-label": label }, ...choices.map(([name, v]) =>
-      h("button", { type: "button", role: "radio", "aria-checked": String(v === value), onclick: () => v !== value && set(v) }, name))),
+      h("button", { type: "button", role: "radio", "aria-checked": String(v === value), disabled: off, onclick: () => v !== value && set(v) }, name))),
     hint ? h("small", {}, hint) : "");
 }
 const tickBox = (label: string, on: boolean, set: (v: boolean) => void, hint?: string) =>
@@ -927,8 +944,8 @@ function formPanel(): Node[] {
   return [
     ...(cv ? [group(cv.base ? "Base" : `Country version ${cv.code}`,
       h("p", { className: "cv-lead" }, cv.base
-        ? "Edits are saved as Base changes on top of lc-form's forms, and every country gets them (unless it changed the same question). Base can hide a question, change its wording, mandatory, most characters and options, and add questions."
-        : `Edits are recorded as ${cv.code}'s changes; Base stays as it is. A country can hide a question, change its wording, mandatory, most characters and options, and add questions.`),
+        ? "Edits are saved as Base changes on top of lc-form's forms, and every country gets them (unless it changed the same question). Base can hide, move and add questions, change a question's wording, mandatory, most characters, options, width, answer box length and paragraph height, and a section's width and minimum height."
+        : `Edits are recorded as ${cv.code}'s changes; Base stays as it is. A country can do the same: hide, move and add questions, and change wording, mandatory, most characters, options, widths, answer box length, paragraph height, and a section's width and minimum height.`),
       ...cv.hidden.map(q => h("div", { className: "cv-inline" }, h("small", {}, `Hidden: ${q.label}`), backButton(q.id, "Show again"))))] : []),
     h("p", { className: "cv-lead" }, "Nothing selected: these are the form's own settings. Click a question or a section heading on the page to change it."),
     group("Form",
@@ -975,7 +992,7 @@ function sectionPanel(s: Section, si: number): Node[] {
   return [
     h("p", { className: "cv-crumb" }, `Section ${si + 1}`),
     group("Section",
-      textBox("Title", s.title, v => { s.title = v; }),
+      textBox("Title", s.title, v => { const had = locked.delete(sLock(si)); s.title = v; if (had) locked.add(sLock(si)); }),
       textBox("Note under the heading", s.note ?? "", v => { s.note = v || undefined; }, { long: true, hint: "A note makes the section full width." }),
       segmented("Kind", [["Questions", "plain"], ["Bank use only", "bank"], ["Signature block", "sign"]], kind, v => edit(() => {
         delete s.bankOnly; delete s.signoff;
@@ -983,14 +1000,17 @@ function sectionPanel(s: Section, si: number): Node[] {
         if (v === "sign") { s.signoff = true; if (s.width === "half") delete s.width; }
       })),
     ),
+    ...(host.country?.()?.changedSections.has(si) ? [group(host.country!()!.base ? "Base" : `Country version ${host.country!()!.code}`, h("p", { className: "cv-lead" }, "This section's width or minimum height differs from the form it is built on."),
+      h("button", { type: "button", className: "cv-small", onclick: () => backSection(si) }, host.country!()!.base ? "Back to lc-form" : "Back to base"))] : []),
     group("Layout",
+      ...(isLocked({ si }) ? [h("p", { className: "cv-locknote" }, "Locked: unlock it (outline or toolbar) to change its width, height or place.")] : []),
       segmented("Width", [["Auto", undefined], ["Full", "full"], ["Half", "half"]] as [string, Section["width"]][], s.width, v => edit(() => { if (v) s.width = v; else delete s.width; }),
-        "Auto: two short sections of similar height sit side by side. Half: always half the page (two halves in a row pair up)."),
+        "Auto: two short sections of similar height sit side by side. Half: always half the page (two halves in a row pair up).", isLocked({ si })),
       tickBox("Start on a new page", !!s.new_page, v => edit(() => { if (v) s.new_page = true; else delete s.new_page; })),
       textBox("Minimum height (points)", s.min_height ? String(s.min_height) : "", v => {
         const n = minHeightFor(Number(v), contentHeight(si) ?? 0); // the same rule as the drag
         if (n) s.min_height = n; else delete s.min_height;
-      }, { settle: () => (s.min_height ? String(s.min_height) : ""), hint: "Blank = fit the questions. A taller box leaves blank space at its bottom; the questions win if they need more, and a value at or below their height is removed. Up to a page, in steps of 5. An auto-width section 300 pt tall or more goes full width instead of pairing. You can also drag the bottom edge of the selected section." }),
+      }, { off: isLocked({ si }), settle: () => (s.min_height ? String(s.min_height) : ""), hint: "Blank = fit the questions. A taller box leaves blank space at its bottom; the questions win if they need more, and a value at or below their height is removed. Up to a page, in steps of 5. An auto-width section 300 pt tall or more goes full width instead of pairing. You can also drag the bottom edge of the selected section." }),
     ),
     h("section", { className: "cv-group", id: "cvButtons" }, h("h3", {}, "Buttons"),
       h("p", { className: "cv-lead" }, "A row at the bottom right of the section, on screen only. Each does what the form's own button of that name does."),
@@ -1000,8 +1020,8 @@ function sectionPanel(s: Section, si: number): Node[] {
       })))),
     h("div", { className: "cv-actions" },
       h("button", { type: "button", onclick: () => addField(newField("text")) }, "Add a question"),
-      h("button", { type: "button", disabled: si === 0, onclick: () => edit(f => { [f.sections[si - 1], f.sections[si]] = [f.sections[si], f.sections[si - 1]]; sel = { si: si - 1 }; }) }, "Move up"),
-      h("button", { type: "button", disabled: si === t().sections.length - 1, onclick: () => edit(f => { [f.sections[si + 1], f.sections[si]] = [f.sections[si], f.sections[si + 1]]; sel = { si: si + 1 }; }) }, "Move down"),
+      h("button", { type: "button", disabled: si === 0 || isLocked({ si }), onclick: () => edit(f => { [f.sections[si - 1], f.sections[si]] = [f.sections[si], f.sections[si - 1]]; sel = { si: si - 1 }; }) }, "Move up"),
+      h("button", { type: "button", disabled: si === t().sections.length - 1 || isLocked({ si }), onclick: () => edit(f => { [f.sections[si + 1], f.sections[si]] = [f.sections[si], f.sections[si + 1]]; sel = { si: si + 1 }; }) }, "Move down"),
       h("button", { type: "button", className: "danger", onclick: () => deleteSelection() }, "Delete section"),
     ),
   ];
@@ -1045,8 +1065,9 @@ function questionPanel(f: Field): Node[] {
       ) : h("p", { className: "cv-lead" }, "Nothing to limit for this answer type."),
     ),
     group("Layout",
+      ...(isLocked({ si: at.si, id: f.id }) ? [h("p", { className: "cv-locknote" }, "Locked: unlock it (outline or toolbar) to change its width, height or place.")] : []),
       segmented("Width", WIDTHS, f.cols, v => edit(() => { if (v) f.cols = v; else delete f.cols; }),
-        `Share of the row, out of ${of} columns${of < 12 ? " (a half-width section)" : ""}. ${f.cols ? "" : `Auto gives it ${autoCols ?? "?"} now, from its wording and most characters, and widens text boxes to fill the row.`}`),
+        `Share of the row, out of ${of} columns${of < 12 ? " (a half-width section)" : ""}. ${f.cols ? "" : `Auto gives it ${autoCols ?? "?"} now, from its wording and most characters, and widens text boxes to fill the row.`}`, isLocked({ si: at.si, id: f.id })),
     ),
     h("div", { className: "cv-actions" },
       h("button", { type: "button", onclick: () => duplicate() }, "Duplicate"),
@@ -1178,6 +1199,12 @@ function backToBase(id: string) {
   host.backToBase!(id);
   if (sel && !t().sections[sel.si]) sel = undefined;
   else if (sel?.id && !locate(t(), sel.id)) sel = { si: sel.si };
+  render();
+}
+function backSection(si: number) {
+  snapshot();
+  host.backSection!(si);
+  if (sel && !t().sections[sel.si]) sel = undefined;
   render();
 }
 const backButton = (id: string, label = host.country?.()?.base ? "Back to lc-form" : "Back to base") => h("button", { type: "button", className: "cv-small", onclick: () => backToBase(id) }, label);

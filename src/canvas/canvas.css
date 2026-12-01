@@ -89,7 +89,7 @@
 .cv-btn { cursor: pointer; }
 .cv-btn:hover { box-shadow: 0 0 0 1.5px var(--proof); }
 /* the selection's handles, the grid while resizing, and the new size */
-.cv-handle { z-index: 6; width: 11px !important; height: 11px !important; transform: translate(-50%, -50%); background: #fff; border: 2px solid var(--proof); border-radius: 2px; touch-action: none; }
+.cv-handle { z-index: 6; width: 14px !important; height: 14px !important; transform: translate(-50%, -50%); background: #fff; border: 2px solid var(--proof); border-radius: 2px; touch-action: none; }
 .cv-handle.e, .cv-handle.w, .cv-handle.b { cursor: ew-resize; }
 .cv-handle:hover, .cv-handle:active { background: var(--proof); }
 .cv-handle.b { border-radius: 50%; background: var(--proof); transform: translate(-50%, -50%); }
@@ -237,3 +237,9 @@
 .cv.space .cv-scroll, .cv-scroll.panning { cursor: grab; }
 .cv-scroll.panning { cursor: grabbing; user-select: none; }
 .cv.space .cv-hit { cursor: grab; }
+/* the selection's toolbar, docked under the top bar */
+.cv-selbar { padding: 6px 12px; background: var(--slate); height: 64px; box-sizing: border-box; overflow: auto; display: flex; align-items: center; }
+.cv-selbar .cv-float { position: static; box-shadow: none; max-width: none; padding: 0; background: transparent; }
+.cv-tf select:disabled, .cv-tf input:disabled { opacity: .5; }
+.cv-float button:disabled { opacity: .5; }
+.cv-locknote { color: #b8860b; font-size: 11.5px; }
