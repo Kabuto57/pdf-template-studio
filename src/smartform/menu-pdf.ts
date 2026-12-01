@@ -14,17 +14,21 @@ import { cp1252, fmt, latin1, num, pdfString, replaceAll } from "./text";
 export interface MenuEntry { code: string; form: Template; answers: Values }   // code: the form's name in field names ("LC" -> "LC.applicant_name")
 export interface MenuConfig { title: string; terms: string; groups: { group: string; forms: MenuEntry[] }[] }
 
+/** A country's menu: its own title, and which forms (by file name) in what order. The groups stay as in lc-form's menu; a group left empty is dropped. */
+export interface MenuOptions { title?: string; files?: string[] }
+
 /** The menu lc-form's build_all.py makes: its groups and form codes, the terms wording, from the forms the Studio has (by file name). */
-export function mainMenu(forms: { file: string; form: Template; defaults: Values }[]): MenuConfig {
+export function mainMenu(forms: { file: string; form: Template; defaults: Values }[], options: MenuOptions = {}): MenuConfig {
+  const { files } = options, rank = (file: string) => files?.indexOf(file) ?? 0;
   return {
-    title: "Trade Application Forms", terms: TERMS_TEXT,
+    title: options.title ?? "Trade Application Forms", terms: TERMS_TEXT,
     groups: MENU.map(([group, list]) => ({
-      group, forms: list.map(([file, code]) => {
+      group, forms: list.filter(([file]) => !files || files.includes(file)).sort((a, b) => rank(a[0]) - rank(b[0])).map(([file, code]) => {
         const f = forms.find(x => x.file === file);
         if (!f) throw new Error(`The main menu needs ${file}, which is not among the smart forms`);
         return { code, form: f.form, answers: f.defaults };
       }),
-    })),
+    })).filter(g => g.forms.length),
   };
 }
 

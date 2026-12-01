@@ -92,7 +92,7 @@ export function dependencyIndex(table: RulesTable, checks: Check[]): Record<stri
 export function documentScript(form: Template, table: RulesTable): string {
   const questions = form.sections.flatMap(s => s.fields);
   const tickAny = questions.filter(q => q.kind === "checks").map(q => `${JSON.stringify(q.id)}: ${jsJson(q.options ?? [])}`).join(", ");
-  const code = /[A-Z]+-\d+/.exec(form.formCode ?? ""), version = /v([\d.]+)/.exec(form.formCode ?? "");
+  const code = /[A-Z]+-\d+/.exec(form.formCode ?? ""), version = /v([\d.]+(?:-[A-Z]{2})?)/.exec(form.formCode ?? "");
   let text = script("document", {
     MODEL: jsJson(table), DEPS: jsJson(dependencyIndex(table, form.checks ?? [])), DATES: jsJson(questions.filter(q => q.kind === "date").map(q => q.id)),
     GROUPS: tickAny, LONG: jsJson(questions.filter(q => q.kind === "long").map(q => q.id)),
