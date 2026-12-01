@@ -1,7 +1,7 @@
 // The Studio builds the smart forms' PDFs itself (src/smartform/), the way lc-form's Python does (pdf_writer.py, build_all.py).
 // This builds every form, and the one-PDF main menu, both ways and compares what matters, by reading both with the same code
-// (tests/support/pdf-dump.py, pikepdf): pages, page templates and the text they draw, links, fields (name, type, flags, MaxLen, value,
-// options, tooltip), their boxes (page, rect to 0.1 pt, flags, look, scripts), the document scripts, the warnings before save / print,
+// (tests/support/pdf-dump.py, pikepdf): pages, page templates and what they draw (every operation: lines, fills, colours, fonts, text and where it sits), links, fields (name, type, flags, MaxLen, value,
+// options, tooltip), their boxes (page, rect to 0.15 pt, flags, look, scripts), the document scripts, the warnings before save / print,
 // the bookmarks and the stored description of the form. Byte-for-byte equal is not asked; the same structure is.
 // Needs lc-form and a Python with pikepdf (see tests/lc-form.ts); skipped without them, e.g. on GitHub's CI.
 import { execFileSync } from "node:child_process";

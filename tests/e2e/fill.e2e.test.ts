@@ -260,7 +260,7 @@ describe.skipIf(!browser)("the fill page in Chromium", () => {
     const { page, errors } = await open();
     // three optional answers left out: the enhanced LC's sample is just over one code on its own, and the shrunk form must be back to one
     await fillLc(page, ["contact_fax", "beneficiary_contact", "beneficiary_tel"]);
-    const long =(id: string, text: string) => page.fill(`[name="${id}"]`, text).then(() => page.keyboard.press("Tab"));
+    const long = (id: string, text: string) => page.fill(`[name="${id}"]`, text).then(() => page.keyboard.press("Tab"));
     await long("goods_description", "STEEL FITTINGS GRADE 316. ".repeat(230).slice(0, 4300));
     await long("additional_conditions", "NO TRANSHIPMENT OF THE GOODS. ".repeat(100).slice(0, 1800));
     const formPages = await page.locator(".pg").count();

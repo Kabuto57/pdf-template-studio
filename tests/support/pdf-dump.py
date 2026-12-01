@@ -6,7 +6,8 @@
 Pages (the page tree, then the hidden page templates by name) with the text they draw and their links; every field by its full name
 (type, flags, MaxLen, value, options, tooltip, events) with its boxes (page, rect, flags, look, click and event scripts, the names of its
 appearances and a digest of how each looks); the document scripts, the before-save / before-print warnings, the outline, the stored
-description of the form. Numbers are left as they are: the test compares them to 0.1 point.
+description of the form. Numbers are left as they are: the test compares them to 0.15 point. A page's drawing is its list of operations (operator, then its
+operands: numbers, names, texts), so lines, fills, colours, fonts and where text sits are compared too.
 """
 import hashlib
 import json
@@ -58,6 +59,23 @@ def appearance(ap):
     return out
 
 
+TOKEN = re.compile(rb"\((?:[^()\\]|\\.)*\)|/[^\s/\[\]()]+|[-+]?\d*\.?\d+|\[|\]|[A-Za-z*'\"]+", re.S)
+
+
+def operations(data):
+    """A page's drawing as [operator, operand, ...] lists: numbers as numbers, texts as text."""
+    out, operands = [], []
+    for t in TOKEN.findall(data):
+        if re.fullmatch(rb"[-+]?\d*\.?\d+", t):
+            operands.append(float(t))
+        elif t[:1] in (b"(", b"/", b"[", b"]"):
+            operands.append(t.decode("cp1252", "replace"))
+        else:
+            out.append([t.decode()] + operands)
+            operands = []
+    return out
+
+
 def dump(path):
     pdf = pikepdf.open(path)
     labels = {}
@@ -74,14 +92,14 @@ def dump(path):
 
     def page_info(page):
         content = page.get("/Contents")
-        ops = b"".join(c.read_bytes() for c in (content if isinstance(content, pikepdf.Array) else [content])) if content is not None else b""
+        ops = b" ".join(c.read_bytes() for c in (content if isinstance(content, pikepdf.Array) else [content])) if content is not None else b""
         text = [t.replace("\\(", "(").replace("\\)", ")").replace("\\\\", "\\") for t in re.findall(r"\(((?:[^()\\]|\\.)*)\) Tj", ops.decode("cp1252", "replace"))]
         links = []
         for a in page.get("/Annots") or []:
             if a.get("/Subtype") == Name.Link:
                 act = {"goto": labels.get(a.A.D[0].objgen, "?")} if a.A.get("/S") == Name.GoTo else action(a.get("/A"))
                 links.append({"rect": [number(x) for x in a.Rect], "action": act})
-        return {"type": str(page.get("/Type")), "media": [number(x) for x in page.MediaBox], "text": text,
+        return {"type": str(page.get("/Type")), "media": [number(x) for x in page.MediaBox], "text": text, "draw": operations(ops),
                 "open": action(page.get("/AA", {}).get("/O")) if page.get("/AA") is not None else None, "links": links}
 
     pages = [page_info(p.obj) for p in pdf.pages]

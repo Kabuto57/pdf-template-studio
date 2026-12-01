@@ -77,4 +77,18 @@ describe("an assert guard in a form file (lc_form.py checks its ISO_COUNTRIES li
     const src = 'L = ["A", "B"]\nassert len(L) == 2 and \\\n    all(len(c) == 1 for c in L), \\\n    "L must be 2 letters"\nFORM = {"title": "x", "sections": [section("S", fields=[select("a", "A", options=L)])]}';
     expect(readFormFile(src).template.sections[0].fields[0].options).toEqual(["A", "B"]);
   });
+  const FORM = 'FORM = {"title": "x", "sections": [section("S", fields=[text("a", "A")])]}';
+  it("skips only that one statement: a loop after it is still refused", async () => {
+    const { readFormFile } = await import("../src/canvas/read-form-file");
+    expect(() => readFormFile(`assert True\nfor q in y:\n  pass\n${FORM}`)).toThrow(/Line 2: "for" is not supported/);
+  });
+  it("skips only that one statement: an if after it is still refused, its DEFAULTS not applied", async () => {
+    const { readFormFile } = await import("../src/canvas/read-form-file");
+    expect(() => readFormFile(`assert True\nif x:\n  DEFAULTS = {"a": 1}\n${FORM}`)).toThrow(/Line 2: "if" is not supported/);
+  });
+  it("reads an assert with named arguments, brackets over several lines and a message", async () => {
+    const { readFormFile } = await import("../src/canvas/read-form-file");
+    const t = readFormFile(`L = ["a"]\nassert sorted(L, key=len) == L\nassert (len(L) == 1 and\n  L)\n${FORM}`).template;
+    expect(t.title).toBe("x");
+  });
 });

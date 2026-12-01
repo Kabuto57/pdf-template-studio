@@ -3,17 +3,18 @@
 // It understands what form files use: `from ... import ...`, assignments (FORM = {...}, DEFAULTS, PDF_NAME and
 // any list or text constant), the helpers of build.py section 1 (section, text ... select, when, ticked, answered,
 // not_before, after, in_range, account_length), strings (also triple-quoted and side by side), numbers,
-// True / False / None, lists, dicts, `+` and list[index]; an `assert ...` guard is skipped. Loops and functions (`for`, `def`) are refused with the
+// True / False / None, lists, dicts, `+` and list[index]; an `assert ...` guard (one statement) is skipped. Loops and functions (`for`, `def`) are refused with the
 // line they are on: build those forms with lc-form, or write their questions out one per line.
 import { LISTS } from "./forms";
 import type { Check, Field, Kind, Rule, Section, Template, Values } from "../pdf";
 
-type Tok = { t: "name" | "num" | "str" | "p"; v: string; line: number };
+type Tok = { t: "name" | "num" | "str" | "p"; v: string; line: number; end?: number; cont?: boolean }; // end: the line a text ends on; cont: the line is carried on from the one before (a \ at its end)
 export interface ReadForm { template: Template; defaults: Values; pdfName?: string }
 
 function tokens(src: string): Tok[] {
-  const out: Tok[] = [];
-  let i = 0, line = 1;
+  const all: Tok[] = [];
+  let i = 0, line = 1, carried = false;
+  const out = { push: (t: Tok) => { all.push({ ...t, end: line, cont: carried }); carried = false; } };
   const fail = (msg: string): never => { throw new Error(`Line ${line}: ${msg}`); };
   const ESC: Record<string, string> = { n: "\n", t: "\t", r: "\r", "\\": "\\", '"': '"', "'": "'", "\n": "" };
   while (i < src.length) {
@@ -21,7 +22,7 @@ function tokens(src: string): Tok[] {
     if (c === "\n") { line++; i++; continue; }
     if (/\s/.test(c)) { i++; continue; }
     if (c === "#") { while (i < src.length && src[i] !== "\n") i++; continue; }
-    if (c === "\\" && src[i + 1] === "\n") { i += 2; line++; continue; } // a line carried on
+    if (c === "\\" && src[i + 1] === "\n") { i += 2; line++; carried = true; continue; } // a line carried on
     const name = /^[A-Za-z_]\w*/.exec(src.slice(i, i + 80));
     if (name && !(/^[rbfuRBFU]{1,2}$/.test(name[0]) && /["']/.test(src[i + name[0].length]))) {
       out.push({ t: "name", v: name[0], line }); i += name[0].length; continue;
@@ -51,7 +52,7 @@ function tokens(src: string): Tok[] {
     if ("()[]{},=:+.-*".includes(c)) { out.push({ t: "p", v: c, line }); i++; continue; }
     fail(`unexpected "${c}"`);
   }
-  return out;
+  return all;
 }
 
 type Call = { fn: string; args: unknown[]; kw: Record<string, unknown>; line: number };
@@ -144,9 +145,15 @@ export function readFormFile(src: string): ReadForm {
       if (paren) eat(")");
       continue;
     }
-    if (tok.t === "name" && tok.v === "assert") { // a guard on a list (lc_form.py's ISO_COUNTRIES): lc-form's build runs it, the editor does not; skip to the next NAME = line
+    if (tok.t === "name" && tok.v === "assert") { // a guard on a list (lc_form.py's ISO_COUNTRIES): lc-form's build runs it, the editor does not; skip exactly that one statement
+      let depth = 0;
       k++;
-      while (peek() && !(peek()!.t === "name" && is("=", 1) && !is("=", 2))) k++;
+      while (peek()) { // the statement ends at the first line break outside brackets that is not carried on with a backslash
+        const t = peek()!, before = toks[k - 1];
+        if (depth === 0 && t.line > before.end! && !t.cont) break;
+        if (t.t === "p") depth += "([{".includes(t.v) ? 1 : ")]}".includes(t.v) ? -1 : 0;
+        k++;
+      }
       continue;
     }
     if (tok.t === "name" && is("=", 1)) { k += 2; env[tok.v] = expr(); continue; }
