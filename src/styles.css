@@ -20,7 +20,7 @@ button:hover, select:hover, .btn:hover { border-color: var(--ink); }
 
 /* the top bar: plain white, black text; red only for the current step and the main action */
 .top { display: flex; align-items: center; gap: 16px; padding: 6px 14px; background: #fff; color: var(--ink); border-top: 3px solid var(--accent); border-bottom: 1px solid #d9dbdf; flex-wrap: wrap; }
-.top button:hover, .top select:hover, .top .sample-files summary:hover { border-color: #888; }
+.top button:hover, .top select:hover { border-color: #888; }
 .top .primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .top .primary:hover { background: var(--accent-dark); border-color: var(--accent-dark); }
 .top select option, .top optgroup { background: #fff; color: #111; }
@@ -151,11 +151,6 @@ input:invalid, select:invalid { box-shadow: none; }
 #gaps button { margin-left: 8px; }
 .row.small { flex-wrap: wrap; }
 .inactive { opacity: .45; } /* only answerable once what it depends on is ticked or picked */
-.sample-files { position: relative; margin: 0; }
-.sample-files summary { font-weight: 400; list-style: none; cursor: pointer; padding: 0 12px; min-height: var(--ctl); display: flex; align-items: center; font-size: 13px; border: 1px solid #ccc; border-radius: 5px; background: #fff; white-space: nowrap; }
-.sample-files summary::-webkit-details-marker { display: none; }
-.sample-files div { position: absolute; right: 0; top: calc(100% + 4px); z-index: 10; background: var(--bg); border: 1px solid var(--rule); border-radius: 4px; padding: 6px 12px; white-space: nowrap; box-shadow: 0 4px 12px #0002; }
-.sample-files a { display: block; padding: 3px 0; color: var(--ink); }
 
 .code { flex: 1; margin: 0; overflow: auto; padding: 12px 14px; background: #f7f7f7; font: 1em/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre; tab-size: 4; }
 .code .chg { background: #fff3b0; }

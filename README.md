@@ -6,7 +6,7 @@ Design a trade form, fill it in, and download it as a PDF. Everything runs in yo
 
 | Page | What it does |
 |---|---|
-| **Template Studio** (`studio.html`) | Pick a form, edit it, preview it, and download PDFs: the blank form, a filled form, the **Main-menu PDF** (all 13 trade forms in one file), and sample filled PDFs. |
+| **Template Studio** (`studio.html`) | Pick a form, edit it, preview it, and download PDFs: the blank form, a filled form, the **Main-menu PDF** (all 13 trade forms in one file). |
 | **Fill online** (`fill/`) | Fill in a trade form in the browser, check it, and print it with its QR code. |
 | **Trade Ops workbench** (`trade-ops/`) | Drop in filled PDFs (or scans); it reads the QR code and checks the answers. |
 

@@ -1,6 +1,6 @@
 // SAMPLE FILLED APPLICATIONS
-// The "Sample filled PDFs" in the Template Studio (static files in public/samples/). Each one is a real LC application PDF, made by
-// buildPdf from different answers, and each shows a different situation ops meets every day.
+// SAMPLE FILLED APPLICATIONS, now only for the tests (the Studio no longer offers them for download). Each one is a real LC
+// application PDF, made by buildPdf from different answers, and each shows a different situation ops meets every day.
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { LC, LC_SAMPLE } from "./lc";
 import { buildPdf, subId, type Template, type Values } from "./pdf";
