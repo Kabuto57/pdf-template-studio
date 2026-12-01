@@ -450,6 +450,40 @@ describe.skipIf(!browser)("direct editing on the canvas in Chromium", { timeout:
     expect(await page.locator("#saveBtn").isVisible()).toBe(false);
   });
 
+  it("the Form list shows the open form and the status line names it; a form outside the smart forms has no version and no changes file", async () => {
+    const { page } = await openLc();
+    const shown = () => page.$eval("#templateSel", (el: HTMLSelectElement) => el.selectedOptions[0].textContent) as Promise<string>;
+    const lc = await shown();
+    expect(lc).not.toBe("Open a form…");
+    expect(await page.textContent("#statusText")).toContain(`Editing ${lc} in Base - changes reach every country.`);
+    await page.selectOption("#templateSel", "guarantee");
+    await page.waitForSelector('.cv-q[data-id="applicant_town"]');
+    const g = await shown();
+    expect(g).toBe("Banker's Guarantee Application");
+    expect(await page.textContent("#statusText")).toContain(`Editing "${g}" - not one of the smart forms`);
+    expect(await page.locator("#countrySel").isDisabled()).toBe(true);
+    expect(await page.$eval("#countrySel", (el: HTMLSelectElement) => el.selectedOptions[0].textContent)).toBe("No version");
+    expect(await page.getAttribute("#countrySel", "title")).toContain("smart forms only");
+    await page.click("#dlMenu summary");
+    expect(await page.locator("#countryBtn").isDisabled()).toBe(true);
+    expect(await page.getAttribute("#countryBtn", "title")).toContain("smart forms");
+    expect(await page.locator("#blankBtn").isDisabled()).toBe(false);
+    await page.selectOption("#templateSel", "smart:lc_form.py"); // back: the version and the changes file are there again
+    await page.waitForSelector('.cv-q[data-id="applicant_town"]');
+    expect(await page.locator("#countrySel").isDisabled()).toBe(false);
+    await page.click("#dlMenu summary");
+    expect(await page.locator("#countryBtn").isDisabled()).toBe(false);
+  });
+
+  it("the Download menu closes on a click anywhere else, even on the canvas", async () => {
+    const { page } = await openLc();
+    const isOpen = () => page.locator("#dlMenu").evaluate((d: HTMLDetailsElement) => d.open);
+    await page.click("#dlMenu summary");
+    expect(await isOpen()).toBe(true);
+    await page.locator('.cv-q[data-id="applicant_town"]').click(); // the canvas stops pointer events from bubbling
+    expect(await isOpen()).toBe(false);
+  });
+
   it("each Download item gives the right file", async () => {
     const { page } = await openLc();
     const get = async (id: string) => { const [d] = await Promise.all([page.waitForEvent("download"), download(page, id)]); return d.suggestedFilename() as string; };
@@ -464,7 +498,8 @@ describe.skipIf(!browser)("direct editing on the canvas in Chromium", { timeout:
   it("the status line says what is edited and where the changes go, and whether they are downloaded", async () => {
     const { page } = await openLc();
     const status = () => page.textContent("#statusText") as Promise<string>, state = () => page.textContent("#saveState") as Promise<string>;
-    expect(await status()).toBe("Editing Base - changes reach every country. Saved in this browser; download the changes file to keep them.");
+    const form = await page.$eval("#templateSel", (el: HTMLSelectElement) => el.selectedOptions[0].textContent);
+    expect(await status()).toBe(`Editing ${form} in Base - changes reach every country. Saved in this browser; download the changes file to keep them.`);
     expect(await state()).toBe("No changes yet");
     await pick(page, "applicant_town");
     await dragBy(page, ".cv-handle.e", 200, 0);
@@ -472,7 +507,7 @@ describe.skipIf(!browser)("direct editing on the canvas in Chromium", { timeout:
     await Promise.all([page.waitForEvent("download"), download(page, "#countryBtn")]);
     expect(await state()).toBe("Downloaded");
     await page.selectOption("#countrySel", "+"); // HK
-    expect(await status()).toBe("Editing HK only - Base changes still flow in. Saved in this browser; download the changes file to keep them.");
+    expect(await status()).toBe(`Editing ${form} in HK only - Base changes still flow in. Saved in this browser; download the changes file to keep them.`);
     expect(await state()).toBe("Not downloaded yet"); // the new country's file exists only in this browser
     expect(await page.textContent("#countryBtn")).toContain("HK changes file");
   });

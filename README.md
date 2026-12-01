@@ -10,7 +10,7 @@ Design a trade form, fill it in, and download it as a PDF. Everything runs in yo
 | **Fill online** (`fill/`) | Fill in a trade form in the browser, check it, and print it with its QR code. |
 | **Trade Ops workbench** (`trade-ops/`) | Drop in filled PDFs (or scans); it reads the QR code and checks the answers. |
 
-Other folders: `src/` the code, `countries/` per-country form settings, `forms/` form descriptions for the workbench, `public/` the sample PDFs, `tests/` the checks, `scripts/` the two update scripts below.
+Other folders: `src/` the code, `countries/` per-country form settings, `forms/` form descriptions for the workbench, `public/` static files (the LC form's JSON schema), `tests/` the checks, `scripts/` the two update scripts below.
 
 ## Run it on your laptop
 

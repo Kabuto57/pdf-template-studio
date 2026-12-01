@@ -116,7 +116,7 @@ async function renderInbox() {
           h(
             "p",
             { className: "muted small pad" },
-            "No emails yet. Applications emailed to Trade Ops appear here. Drop PDFs below (sample PDFs are in the Template Studio).",
+            "No emails yet. Applications emailed to Trade Ops appear here. Drop PDFs below.",
           ),
         ]),
   );

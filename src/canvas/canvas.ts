@@ -245,6 +245,7 @@ function build() {
         h("span", { className: "cv-sep" }),
         h("label", { className: "cv-toggle" }, h("input", { type: "checkbox", onchange: (e: Event) => { showAllLogic = (e.target as HTMLInputElement).checked; drawLogic(); } }), "Show all conditions"),
         h("span", { id: "cvPages", className: "cv-meta" }),
+        h("span", { id: "cvStat", className: "cv-stat-bar" }), // the selection's numbers, live: a row of its own, always there, so nothing jumps when something is selected
       ),
       h("div", { className: "cv-pickbar", id: "cvPickBar", hidden: true }),
       h("div", { className: "cv-selbar", id: "cvSelBar" }, h("span", { className: "cv-stat" }, "Click a question or a section heading to edit it here.")), // always there, so the pages do not jump when something is selected; the selection's toolbar: docked here so it never covers a question
@@ -491,6 +492,7 @@ function drawHandles() {
   document.querySelectorAll(".cv-handle, .cv-float").forEach(el => el.remove());
   const dock = document.getElementById("cvSelBar")!;
   dock.replaceChildren(h("span", { className: "cv-stat" }, "Click a question or a section heading to edit it here."));
+  document.getElementById("cvStat")!.textContent = "";
   const at = selectionBox();
   if (!at || picking) return;
   const { box, ov } = at;
@@ -524,12 +526,12 @@ function drawHandles() {
 /** The selection's toolbar (docked above the pages). */
 function toolbar() {
   const f = sel!.id ? locate(t(), sel!.id)?.field : undefined, s = t().sections[sel!.si], free = !isLocked(sel);
-  const stat = h("span", { className: "cv-stat", id: "cvStat", title: statText() }, statText());
+  document.getElementById("cvStat")!.textContent = statText(); // beside the zoom, so the dock keeps to one line
   const btn = (label: string, title: string, onclick: () => void, extra: Record<string, unknown> = {}) => h("button", { type: "button", title, onclick, ...extra }, label);
   const lockBtn = btn(free ? "Lock" : "Unlock", free ? "Lock: stop it being moved or resized in the Studio (not saved in the form)" : "Unlock it", () => toggleLock(sel!), { "aria-pressed": String(!free) });
   const num = (label: string, value: string, placeholder: string, set: (n: number) => void, extra: Record<string, string> = {}) =>
     h("label", { className: "cv-tf" }, label, h("input", { type: "number", value, placeholder, "aria-label": label, ...extra, onchange: (e: Event) => set(parseInt((e.target as HTMLInputElement).value, 10)) }));
-  const parts: Node[] = [stat];
+  const parts: Node[] = [];
   if (f) {
     const row = laid?.rows.find(r => r.ids.includes(f.id)), of = row?.of ?? 12, n = row?.cols[row.ids.indexOf(f.id)] ?? of;
     parts.push(

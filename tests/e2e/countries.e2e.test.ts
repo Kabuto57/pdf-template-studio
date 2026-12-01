@@ -44,7 +44,7 @@ describe.skipIf(!browser)("the Studio's country versions in Chromium", () => {
     // a new country, picked
     await page.selectOption("#countrySel", "+");
     expect(await page.inputValue("#countrySel")).toBe("HK");
-    expect(await page.textContent("#statusText")).toContain("Editing HK only - Base changes still flow in.");
+    expect(await page.textContent("#statusText")).toContain(" in HK only - Base changes still flow in.");
     const mark = (id: string) => page.locator(`.cv-q[data-id="${id}"] .cv-mark`);
     expect(await mark("applicant_name").count()).toBe(0);
 

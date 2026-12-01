@@ -575,7 +575,7 @@ function go(v: View) {
   $("#codeBtn").hidden = !!t.base;
   $("#saveBtn").hidden = v !== "fill";
   $<HTMLDetailsElement>("#dlMenu").open = false;
-  paintStatus();
+  paintCountries();
   ({ design: () => (onCanvas() ? renderCanvas() : renderDesign()), fill: renderFill, extract: () => renderExtract() })[v]();
   $("#panel").scrollTop = 0;
   refresh(true);
@@ -603,7 +603,25 @@ $("#fileCopy").onclick = async () => { await navigator.clipboard.writeText(fileT
 $("#fileSave").onclick = () => download(fileText(), fileName(), "text/x-python");
 // The country picker: Base, or a country version of the smart forms (countries/<CC>.json and this browser's copy of it).
 const countrySel = $<HTMLSelectElement>("#countrySel");
+/** The Form list shows the form that is open (a smart form's own entry, or the open form's title). */
+function paintForm() {
+  const sel = $<HTMLSelectElement>("#templateSel"), smart = isSmart();
+  sel.querySelector("#curForm")?.remove();
+  if (!smart) sel.prepend(h("option", { id: "curForm", value: "__current" }, t.title || "Untitled form"));
+  sel.value = smart ? `smart:${t.file}` : "__current";
+}
 function paintCountries() {
+  paintForm();
+  const smart = isSmart(), cb = $("#countryBtn");
+  countrySel.disabled = !smart; // versions are for the smart forms only
+  countrySel.title = smart ? "Base, or a country's version of the smart forms: edits are recorded as that version's changes" : "No version: Base and country versions apply to the smart forms only";
+  cb.toggleAttribute("disabled", !smart);
+  cb.title = smart ? "" : "Only the smart forms have a Base or country changes file.";
+  if (!smart) {
+    countrySel.replaceChildren(h("option", { value: "-" }, "No version"));
+    cb.querySelector("small")!.textContent = "Only for the smart forms: this form has no Base or country version.";
+    return paintStatus();
+  }
   countrySel.replaceChildren(h("option", { value: "" }, `Base${baseEditedHere() ? " (edited here)" : ""}`),
     ...Object.values(allCountries()).sort((a, b) => (a.country < b.country ? -1 : 1)).map(c =>
       h("option", { value: c.country }, `${c.country}${c.name ? ` - ${c.name}` : ""}${editedHere(c.country) ? " (edited here)" : ""}`)),
@@ -615,10 +633,11 @@ function paintCountries() {
 }
 /** The line under the top bar: what is being edited, where the changes go, and whether they have been downloaded. */
 const downloaded = new Set<string>(); // the versions whose changes file was downloaded since their last edit ("" is Base)
+const isSmart = () => !!t.file && SMART_FORMS.some(f => f.file === t.file);
 function paintStatus() {
-  const smart = !!t.file && SMART_FORMS.some(f => f.file === t.file);
+  const smart = isSmart(), name = smartFormLabel(SMART_FORMS.find(f => f.file === t.file) ?? { form: t } as never);
   $("#statusText").textContent = !smart ? `Editing "${t.title}" - not one of the smart forms, so no version applies. Saved in this browser.`
-    : `${country ? `Editing ${country} only - Base changes still flow in.` : "Editing Base - changes reach every country."} Saved in this browser; download the changes file to keep them.`;
+    : `${country ? `Editing ${name} in ${country} only - Base changes still flow in.` : `Editing ${name} in Base - changes reach every country.`} Saved in this browser; download the changes file to keep them.`;
   const edited = country ? editedHere(country) : baseEditedHere(), todo = smart && edited && !downloaded.has(country);
   $("#saveState").textContent = !smart ? "" : !edited ? "No changes yet" : todo ? "Not downloaded yet" : "Downloaded";
   $("#saveState").classList.toggle("todo", todo);
@@ -695,9 +714,9 @@ $("#saveBtn").onclick = async () => {
 };
 $("#templateSel").onchange = async e => {
   const v = (e.target as HTMLSelectElement).value;
-  (e.target as HTMLSelectElement).value = "";
-  if (v === "open") return $("#templateIn").click();
-  if (v && JSON.stringify(t) !== pristine && !SMART_FORMS.some(f => f.file === t.file) && !confirmReplace()) return; // only ask when there are edits to lose (a smart form keeps its edits in the Base or country file)
+  if (!v || v === "__current") return paintForm(); // the placeholder, or the form that is already open
+  if (v === "open") { paintForm(); return $("#templateIn").click(); }
+  if (v && JSON.stringify(t) !== pristine && !SMART_FORMS.some(f => f.file === t.file) && !confirmReplace()) return paintForm(); // only ask when there are edits to lose (a smart form keeps its edits in the Base or country file)
   values = {};
   if (v === "guarantee") t = clone(GUARANTEE);
   if (v === "blank") t = { title: "Untitled form", note: "", issuer: "Demo Bank · Trade Services", sections: [{ title: "Details", fields: [{ id: "name", label: "Name", kind: "text", half: true, max: 35, required: true }] }] };
@@ -823,7 +842,7 @@ const infoBox = (msg: string, why?: string) => notice(msg, false, why);
 // The Download menu closes after a choice, a click elsewhere or Escape.
 const dl = $<HTMLDetailsElement>("#dlMenu");
 dl.addEventListener("click", e => { if ((e.target as HTMLElement).closest(".menu-list button")) setTimeout(() => (dl.open = false)); });
-addEventListener("pointerdown", e => { if (dl.open && !dl.contains(e.target as Node)) dl.open = false; });
+addEventListener("pointerdown", e => { if (dl.open && !dl.contains(e.target as Node)) dl.open = false; }, true); // capture: the canvas stops pointer events from bubbling
 addEventListener("keydown", e => { if (e.key === "Escape" && dl.open) dl.open = false; });
 
 // Drag a PDF anywhere onto Extract.
